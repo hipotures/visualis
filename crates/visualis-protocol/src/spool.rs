@@ -142,7 +142,7 @@ pub fn status(mut args: impl Iterator<Item = OsString>) -> Result<()> {
     }
     let mut experiments = Vec::new();
     let mut total = Queue::default();
-    if let Some(id) = experiment {
+    if let Some(id) = &experiment {
         let dir = root.join(id);
         ensure!(
             fs::symlink_metadata(&dir)?.is_dir(),
@@ -177,6 +177,9 @@ pub fn status(mut args: impl Iterator<Item = OsString>) -> Result<()> {
                 continue;
             }
         };
+        if experiment.is_none() && queue.pending == 0 && queue.rejected == 0 {
+            continue;
+        }
         println!(
             "{name}: pending={} rejected={} oldest={}s stale={}",
             queue.pending, queue.rejected, queue.oldest_seconds, queue.stale

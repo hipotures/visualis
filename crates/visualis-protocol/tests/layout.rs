@@ -42,6 +42,23 @@ fn published_paths_must_match_document_identity() {
             .unwrap()
     };
     fs::write(pending.join("unpublished.tmp"), "not JSON").unwrap();
+    let id = definition["experiment_id"].as_str().unwrap();
+    fs::remove_file(&m).unwrap();
+    let empty = status(&[]);
+    assert!(empty.status.success());
+    assert_eq!(
+        empty.stdout,
+        b"TOTAL pending=0 rejected=0 oldest=0s stale=0\n"
+    );
+    assert!(
+        String::from_utf8_lossy(&status(&[id]).stdout).starts_with(&format!("{id}: pending=0"))
+    );
+    fs::write(&d, "invalid").unwrap();
+    let invalid = status(&[]);
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stdout).contains(": pending=0 rejected=1"));
+    fs::write(&d, definition.to_string()).unwrap();
+    fs::write(&m, measurement.to_string()).unwrap();
     let healthy = status(&[]);
     assert!(healthy.status.success());
     assert!(String::from_utf8_lossy(&healthy.stdout).contains("TOTAL pending=1 rejected=0"));
