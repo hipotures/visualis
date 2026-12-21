@@ -108,6 +108,9 @@ assert.match(liveHtml,/id="follow-new"[^>]*aria-pressed="true"/);
 assert.doesNotMatch(liveHtml,/id="dashboard-start"|id="dashboard-latest"|id="export"/);
 assert.match(source,/controls\.append\(dashboardButton,archiveAction\(e\.id\),archiveToggle\(/);
 assert.match(liveHtml,/id="experiment-pagination"/);
+assert.match(liveHtml,/data-sort="bytes"[^>]*id="maintenance-bytes-heading"/);
+assert.match(source,/JSON.stringify\(\[page,size,total\]\)/);
+assert.match(source,/localStorage.setItem\('visualis-maintenance',String\(maintenance\)\)/);
 assert.match(liveHtml,/id="session-pagination"/);
 assert.match(liveHtml,/id="session-search"/);
 assert.doesNotMatch(liveHtml,/id="session-select"/);
@@ -154,5 +157,5 @@ assert.equal(ctx.runProgress({...host,latest:100000000},100001000).live,true);
 
 assert.match(liveHtml,/grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
 assert.match(liveHtml,/id="session-export"/);
-assert.match(liveHtml,/<th class="tm-col-num">Result<\/th><th class="tm-col-num">Target<\/th>/);
+assert.match(liveHtml,/<th data-sort="result" class="tm-col-num"[^>]*>Result<\/th><th data-sort="target" class="tm-col-num">Target<\/th>/);
 assert.match(source,/request\('session-exports\/'\+encodeURIComponent\(id\)\)/);

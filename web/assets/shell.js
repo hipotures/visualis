@@ -51,6 +51,7 @@ document.getElementById('rail').innerHTML=`<div class="tm-nav__section tm-label"
         <select class="tm-select" id="visualis-time-zone" aria-describedby="visualis-time-zone-hint" data-tm-enhanced autofocus></select>
         <small class="tm-field__hint" id="visualis-time-zone-hint">Used for dashboard times. Saved in this browser.</small>
       </div>
+      ${mode==='live'?'<div class="tm-field"><label class="tm-label">Rank catalog</label><button class="tm-btn" type="button" id="catalog-refresh">Refresh catalog</button><small class="tm-field__hint" id="catalog-state" role="status">Live catalog not loaded</small></div>':''}
       ${mode==='live'?'<div class="tm-field"><label><input type="checkbox" id="maintenance-mode"> Maintenance</label><div id="maintenance-settings" hidden><p id="maintenance-size" class="tm-meta" role="status"></p><button class="tm-btn" type="button" id="maintenance-refresh">Refresh sizes</button> <button class="tm-btn" type="button" id="maintenance-vacuum">VACUUM</button><p id="maintenance-result" role="status"></p></div></div>':''}
     </div>
     <form method="dialog" class="tm-dialog__foot"><button class="tm-btn">Done</button></form>`;

@@ -1,4 +1,4 @@
-import {renderArchive,clearArchive,resetChartZoom,formatTime} from '../renderer/renderer.js';
+import {renderArchive,clearArchive,resetChartZoom,formatTime,sortedRows,readTableSort,bindSortHeaders} from '../renderer/renderer.js';
 import {confirmDialog,validateInline,toast,setFieldError} from '../vendor/the-mechanics/the-mechanics.js';
 
 const $ = id => document.getElementById(id);
@@ -13,9 +13,17 @@ const pages = ['dashboard','sessions','experiments','sources'];
 let selectedSession='', catalogSnapshot=null;
 let maintenance=false, maintenanceStats=null, maintenanceBusy=false;
 const listPages={experiment:{page:1,size:20},session:{page:1,size:10}};
+const listSort={experiment:readTableSort('experiments',{key:'started',direction:'descending'}),session:readTableSort('sessions')};
+try{maintenance=localStorage.getItem('visualis-maintenance')==='true';}catch{}
+const matrixSort=new Map();
 const mib=bytes=>Number.isFinite(bytes)?number.format(Math.round(bytes/1048576*100)/100)+' MiB':'—';
 
-try { selectedSession=localStorage.getItem('visualis-selected-session')||''; } catch {}
+try {
+  selectedSession=localStorage.getItem('visualis-selected-session')||'';
+  selectedId=localStorage.getItem('visualis-selected-experiment')||'';
+  const saved=JSON.parse(localStorage.getItem('visualis-rank-catalog'));
+  if(saved?.records&&Number.isFinite(Date.parse(saved.fetched_utc)))catalogSnapshot=saved;
+} catch {}
 const uiRevision = document.querySelector('meta[name="visualis-ui-revision"]')?.content;
 const restoreKey = 'visualis-restore-workspace';
 let reloading = false;
@@ -497,6 +505,39 @@ function sessionStatus(session){
   if(session.items.every(e=>e.status==='completed'))return 'Completed';
   return 'Idle';
 }
+function sessionBytes(session){
+  const sizes=session.items.map(item=>maintenanceStats?.experiment_bytes[item.id]);
+  return sizes.every(Number.isFinite)?sizes.reduce((sum,n)=>sum+n,0):null;
+}
+function sessionSortValue(session,key){
+  switch(key){
+    case 'session':return session.title;
+    case 'status':return sessionStatus(session);
+    case 'experiments':return session.items.length;
+    case 'count':return session.items.reduce((sum,item)=>sum+item.count,0);
+    case 'bytes':return sessionBytes(session);
+  }
+}
+function experimentSortValue(e,key){
+  const row=rankRows(e)[0],ref=e.rank_reference?.[0]?.catalog_zt;
+  switch(key){
+    case 'title':return e.title;
+    case 'session':return e.session?.title;
+    case 'tensor':return tensorName(e)||null;
+    case 'status':return e.archived?'Archived':statusInfo(e)[0];
+    case 'result':return row?.best_rank;
+    case 'target':return row?.target;
+    case 'delta':return row&&Number.isSafeInteger(ref)&&ref>0?row.best_rank-ref:null;
+    case 'bytes':return maintenanceStats?.experiment_bytes[e.id];
+    default:return e[key];
+  }
+}
+function activeListSort(kind){
+  const sort=listSort[kind];
+  if(!maintenance&&(sort.key==='bytes'||kind==='session'&&sort.key==='count'))
+    return kind==='session'?{key:null,direction:'ascending'}:{key:'started',direction:'descending'};
+  return sort;
+}
 function renderSessionList(sessions){
   $('session-measurements-heading').hidden=!maintenance;
   $('session-bytes-heading').hidden=!maintenance;
@@ -507,11 +548,13 @@ function renderSessionList(sessions){
     row.setAttribute('aria-selected',String(session.id===selectedSession));
     const button=el('button',session.title,'tm-link');
     button.type='button';
-    button.onclick=()=>{
+    const choose=()=>{
       selectedSession=session.id;
       try{localStorage.setItem('visualis-selected-session',selectedSession);}catch{}
       renderSessions();
     };
+    button.onclick=choose;
+    row.onclick=event=>{if(!event.target.closest('button'))choose();};
     name.append(button);
     const state=sessionStatus(session);
     const status=el('td','');
@@ -520,8 +563,7 @@ function renderSessionList(sessions){
     controls.append(archiveToggle('session',session));
     row.append(name,status,el('td',number.format(session.items.length),'tm-num'));
     if(maintenance){
-      const sizes=session.items.map(item=>maintenanceStats?.experiment_bytes[item.id]);
-      const bytes=sizes.every(Number.isFinite)?sizes.reduce((sum,n)=>sum+n,0):null;
+      const bytes=sessionBytes(session);
       row.append(el('td',number.format(session.items.reduce((sum,item)=>sum+item.count,0)),'tm-num'),el('td',mib(bytes),'tm-num'));
       controls.append(trashAction('session',session));
     }
@@ -533,12 +575,13 @@ function renderSessionList(sessions){
 }
 function renderSessions(){
   const all=groupSessions(experimentItems), query=$('session-search').value.trim().toLowerCase(), status=$('session-status').value;
-  const sessions=all.filter(s=>(s.title+' '+s.id).toLowerCase().includes(query)&&(!status||sessionStatus(s)===status));
+  const sessions=sortedRows(all.filter(s=>(s.title+' '+s.id).toLowerCase().includes(query)&&(!status||sessionStatus(s)===status)),activeListSort('session'),sessionSortValue);
   const pagination=listPages.session;
   pagination.page=Math.min(pagination.page,Math.max(1,Math.ceil(sessions.length/pagination.size)));
   const selectedIndex=sessions.findIndex(s=>s.id===selectedSession);
-  if(selectedIndex<0)selectedSession=sessions[(pagination.page-1)*pagination.size]?.id||'';
+  if(selectedIndex<0){if(loaded||sessions.length)selectedSession=sessions[(pagination.page-1)*pagination.size]?.id||'';}
   else pagination.page=Math.floor(selectedIndex/pagination.size)+1;
+  if(selectedSession&&loaded){try{localStorage.setItem('visualis-selected-session',selectedSession);}catch{}}
   $('session-count').textContent=number.format(sessions.length)+' / '+number.format(all.length);
   $('session-export').disabled=!selectedSession;
   $('session-empty').hidden=!!sessions.length;
@@ -560,7 +603,7 @@ function renderSessions(){
   const archived=session.items.filter(e=>e.archived).length;
   if(archived)overview.append(el('span',archived===session.items.length?'Archived':archived+' archived','tm-badge tm-badge--pending'));
   root.append(overview);
-  for(const group of session.groups.values()){
+  for(const [groupId,group] of session.groups){
     const section=el('section','','visualis-session-block');
     const heading=el('div','','visualis-plan-line visualis-plan-heading');
     heading.append(el('h3',group.title));
@@ -583,8 +626,17 @@ function renderSessions(){
     const tensors=[...columns.keys()].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
     if(tensors.length){
       const wrap=el('div','','visualis-session-matrix tm-table-wrap'),table=el('table','','tm-table'),head=table.createTHead().insertRow(),body=table.createTBody();
-      head.append(el('th','Algorithm / reference'));
-      for(const tensor of tensors)head.append(el('th',tensor,'tm-col-num'));
+      const matrixKey='matrix:'+JSON.stringify([session.id,groupId]);
+      if(!matrixSort.has(matrixKey))matrixSort.set(matrixKey,readTableSort(matrixKey));
+      const order=matrixSort.get(matrixKey),headers=[];
+      const algorithmHeader=el('th','Algorithm / reference');
+      head.append(algorithmHeader);headers.push([algorithmHeader,'algorithm']);
+      for(const tensor of tensors){
+        const th=el('th',tensor,'tm-col-num');
+        th.title='Sort algorithms by best verified rank';
+        head.append(th);headers.push([th,tensor]);
+      }
+      bindSortHeaders(headers,order,matrixKey,renderSessions);
       const references=[
         ['Naive',tensor=>columns.get(tensor).map(x=>x.ref?.naive_rank).find(Number.isSafeInteger)??catalogSnapshot?.records[tensor]?.naive],
         ['ZT at start',tensor=>{
@@ -598,7 +650,12 @@ function renderSessions(){
         const tr=body.insertRow();tr.append(el('th',label));
         for(const tensor of tensors)tr.append(el('td',get(tensor)??'—','tm-num'));
       }
-      for(const [name,cells] of algorithms){
+      const sorted=sortedRows(algorithms.entries(),order,([name,cells],key)=>{
+        if(key==='algorithm')return name;
+        const ranks=(cells.get(key)||[]).flatMap(entry=>entry.row?[entry.row.best_rank]:[]);
+        return ranks.length?Math.min(...ranks):null;
+      });
+      for(const [name,cells] of sorted){
         const tr=body.insertRow();tr.append(el('th',name));
         for(const tensor of tensors){
           const td=el('td','','tm-num');const entries=cells.get(tensor)||[];
@@ -609,12 +666,12 @@ function renderSessions(){
             const button=el('button',result,'tm-link'+(comparison.tone==='record'?' visualis-rank-gain':''));
             button.type='button';button.onclick=()=>openExperiment(item.id);
             const runStatus=selectorStatus(item);
-            const repeat=Number(identity.repeat)+1;
-            const detail='Repeat '+repeat+'; '+comparison.label+'; '+runStatus.label;
+            const repeat=Number.isSafeInteger(identity.repeat)?identity.repeat+1:null;
+            const detail=(repeat===null?'':'Repeat '+repeat+'; ')+comparison.label+'; '+runStatus.label;
             button.title=detail;
             button.setAttribute('aria-label',tensor+' '+name+': '+result+'; '+detail);
             const meta=el('div','','visualis-cell-meta');
-            const status=el('span',runStatus.symbol+' #'+repeat,'visualis-cell-status');
+            const status=el('span',runStatus.symbol+(repeat===null?'':' #'+repeat),'visualis-cell-status');
             status.dataset.tone=runStatus.tone;
             status.title=runStatus.label;
             const delta=el('span',comparison.compact,'visualis-cell-delta');
@@ -660,7 +717,7 @@ function archiveAction(id){return iconAction('Download archive',()=>downloadArch
 function renderExperiments() {
   $('maintenance-bytes-heading').hidden=!maintenance;
   const query = $('experiment-search').value.trim().toLowerCase();
-  const items = experimentItems.filter(e => (e.title + ' ' + tensorName(e) + ' ' + (e.description || '') + ' ' + (e.session?.title || '') + ' ' + (e.session?.group_title || '') + ' ' + e.id).toLowerCase().includes(query));
+  const items = sortedRows(experimentItems.filter(e => (e.title + ' ' + tensorName(e) + ' ' + (e.description || '') + ' ' + (e.session?.title || '') + ' ' + (e.session?.group_title || '') + ' ' + e.id).toLowerCase().includes(query)),activeListSort('experiment'),experimentSortValue);
   $('experiment-count').textContent = number.format(items.length) + ' / ' + number.format(experimentItems.length);
   $('experiment-table-wrap').hidden = !items.length;
   $('experiment-empty').hidden = !!items.length;
@@ -724,7 +781,7 @@ function renderPagination(kind,total,render){
   target.hidden=!total;
   const pagination=listPages[kind],{page,size}=pagination;
   const last=Math.max(1,Math.ceil(total/size));
-  const signature=JSON.stringify([page,total]);
+  const signature=JSON.stringify([page,size,total]);
   if(target.dataset.signature===signature)return;
   target.dataset.signature=signature;
   const button=(label,value,description)=>{
@@ -737,7 +794,6 @@ function renderPagination(kind,total,render){
       pagination.page=value;
       if(kind==='session')selectedSession='';
       render();
-      requestAnimationFrame(fitVisiblePage);
     };
     return control;
   };
@@ -957,6 +1013,7 @@ async function refresh(force = false, selectionOnly = false) {
     if (experimentItems.some(x => x.id === previous&&!x.archived)) select.value = previous;
     const selected = experimentItems.find(x => x.id === select.value);
     selectedId = selected?.id || '';
+    if(selectedId){try{localStorage.setItem('visualis-selected-experiment',selectedId);}catch{}}
      if (currentPage !== 'dashboard') {
       message('');
       return;
@@ -1001,9 +1058,24 @@ async function refresh(force = false, selectionOnly = false) {
   finally { if (refreshRequest === active) refreshRequest = null; }
 }
 
+$('maintenance-mode').checked=maintenance;
+$('maintenance-settings').hidden=!maintenance;
+for(const kind of ['session','experiment']){
+  const headers=Array.from($(kind+'-table-wrap').querySelectorAll('th[data-sort]'),th=>[th,th.dataset.sort]);
+  bindSortHeaders(headers,listSort[kind],kind==='session'?'sessions':'experiments',()=>{
+    listPages[kind].page=1;
+    if(kind==='session'){selectedSession='';renderSessions();}
+    else renderExperiments();
+  });
+}
+if(maintenance){
+  $('maintenance-size').textContent='Reading database sizes…';
+  loadMaintenance().catch(error=>{$('maintenance-size').textContent=error.message;});
+}
 $('maintenance-mode').onchange=async()=>{
   maintenance=$('maintenance-mode').checked;
   $('maintenance-settings').hidden=!maintenance;
+  try{localStorage.setItem('visualis-maintenance',String(maintenance));}catch{}
   renderExperiments();
   if(currentPage==='sessions')renderSessions();
   requestAnimationFrame(fitVisiblePage);
@@ -1060,14 +1132,19 @@ $('session-export').onclick=async()=>{
   }catch(error){report(error);}
   finally{button.disabled=!selectedSession;}
 };
+function showCatalogState(){
+  if(catalogSnapshot)$('catalog-state').textContent='Fetched '+formatTime(catalogSnapshot.fetched_utc)+' · '+String(catalogSnapshot.head_commit||'unknown revision').slice(0,12);
+}
+showCatalogState();
 $('catalog-refresh').onclick=async()=>{
   const button=$('catalog-refresh');button.disabled=true;
   $('catalog-state').textContent='Refreshing public catalog…';
   try{
     const next=await (await request('rank-catalog')).json();
     catalogSnapshot=next;
-    $('catalog-state').textContent='Fetched '+formatTime(next.fetched_utc)+' · '+String(next.head_commit||'unknown revision').slice(0,12);
-    renderSessions();
+    try{localStorage.setItem('visualis-rank-catalog',JSON.stringify(next));}catch{}
+    showCatalogState();
+    if(currentPage==='sessions')renderSessions();
   }catch(error){$('catalog-state').textContent='Refresh failed · '+(catalogSnapshot?'previous catalog retained':'no live reference');report(error);}
   finally{button.disabled=false;}
 };
@@ -1086,6 +1163,7 @@ document.addEventListener('visualis:timezonechange', () => {
     showObservation(experimentItems.find(experiment => experiment.id === selectedId));
   }
   renderExperiments();
+  showCatalogState();
   sourceSignature = '';
   sources(sourceItems);
 });

@@ -28,6 +28,48 @@ function el(tag, cls, text) {
   const node=document.createElement(tag); if(cls)node.className=cls;
   if(text!==undefined)node.textContent=String(text); return node;
 }
+const sortCollator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+export function sortedRows(rows,state,value){
+  if(!state.key)return rows;
+  const direction=state.direction==='descending'?-1:1;
+  return Array.from(rows,row=>({row,value:value(row,state.key)})).sort((a,b)=>{
+    const x=a.value,y=b.value;
+    if(x==null||y==null)return x==null?(y==null?0:1):-1;
+    const comparison=typeof x==='string'&&typeof y==='string'?sortCollator.compare(x,y):x<y?-1:x>y?1:0;
+    return direction*comparison;
+  }).map(entry=>entry.row);
+}
+export function readTableSort(key,fallback={key:null,direction:'ascending'}){
+  try{
+    const saved=JSON.parse(localStorage.getItem('visualis-sort:'+key));
+    if(typeof saved?.key==='string'&&['ascending','descending'].includes(saved.direction))return saved;
+  }catch{}
+  return {...fallback};
+}
+export function bindSortHeaders(headers,state,storageKey,changed){
+  const controls=headers.map(([th,key])=>{
+    const button=el('button','tm-sort',th.textContent),icon=el('span','tm-sort__icon');
+    button.type='button';
+    icon.setAttribute('aria-hidden','true');
+    button.append(icon);th.replaceChildren(button);
+    button.onclick=()=>{
+      state.direction=state.key===key&&state.direction==='ascending'?'descending':'ascending';
+      state.key=key;
+      try{localStorage.setItem('visualis-sort:'+storageKey,JSON.stringify(state));}catch{}
+      update();
+      changed();
+    };
+    return {th,key,icon};
+  });
+  function update(){
+    for(const {th,key,icon} of controls){
+      const active=state.key===key;
+      th.setAttribute('aria-sort',active?state.direction:'none');
+      icon.textContent=active?(state.direction==='ascending'?'▲':'▼'):'↕';
+    }
+  }
+  update();
+}
 function optionsSafe(value, depth=0, parent='') {
   if(depth>32)throw Error('Option nesting too deep');
   if(typeof value==='string' && (value.includes('<') || /javascript:|data:|image:|https?:\/\//i.test(value)))
@@ -588,19 +630,27 @@ function table(item,w,cols) {
   };
   const wrap=el('div','tm-table-wrap tm-table-wrap--flush visualis-table-wrap');
   const table=el('table','tm-table visualis-data-table'),head=table.createTHead().insertRow(),body=table.createTBody();
+  const headers=[];
+  const sort=readTableSort(key);
+  if(!cols.some(d=>d.id===sort.key))sort.key=null;
   for(const d of cols){
     const isRank=w.id==='summary'&&w.datasets[0]==='summary'&&d.id==='best_rank';
     const th=el('th',numericColumn(d)?'visualis-col-num':'',(isRank?'Rank':d.label||d.id.replace(/_/g,' '))+(d.unit?' ('+d.unit+')':''));
     if(isRank)th.title='Lowest verified rank reported so far';
-    th.setAttribute('scope','col');head.append(th);
+    th.setAttribute('scope','col');head.append(th);headers.push([th,d.id]);
   }
   const note=el('div','tm-meta');
   wrap.append(table);item.append(wrap,note);
   const render=model=>{
     const rows=model.rows.get(w.datasets[0]);
-    note.textContent=rows.length>200?'Latest 200 of '+rows.length+' rows':rows.length?'':'No rows';
+    const dimension=cols.find(d=>d.id===sort.key);
+    const ordered=sortedRows(rows,sort,(row,id)=>{
+      const value=row[id];
+      return dimension?.type==='time'&&value!=null?Date.parse(value):value;
+    });
+    note.textContent=rows.length>200?(sort.key?'First 200 of ':'Latest 200 of ')+rows.length+' rows':rows.length?'':'No rows';
     const fragment=document.createDocumentFragment();
-    for(const row of rows.slice(-200)){
+    for(const row of sort.key?ordered.slice(0,200):ordered.slice(-200)){
       const tr=el('tr');
       for(const d of cols)tr.append(el('td',numericColumn(d)?'tm-num visualis-col-num':'',display(row[d.id],d)));
       fragment.append(tr);
@@ -608,6 +658,7 @@ function table(item,w,cols) {
     body.replaceChildren(fragment);
   };
   let model;
+  bindSortHeaders(headers,sort,key,()=>{if(model)render(model);});
   const onToggle=()=>{saveOpen();if(item.open&&model)render(model);};
   item.addEventListener('toggle',onToggle);
   return {
