@@ -2,7 +2,7 @@
 
 Central Rust application using the Laravel Rust 0.2 application bootstrap,
 Axum 0.8 API routes, Tokio, SQLx SQLite WAL and the same browser renderer as
-the static gallery. Build with cargo build --release -p visualis-server.
+the public demo. Build with cargo build --release -p visualis-server.
 Configure VISUALIS_DATA_DIR, VISUALIS_BIND,
 VISUALIS_POLL_SECONDS (default 5), HOMESTACK_HEARTBEAT_SECONDS (default 60).
 The data directory is private and stores source settings, credentials,

@@ -20,18 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Assemble the static site
-        run: |
-          mkdir -p _site/web _site/examples
-          cp -r web/{assets,gallery,renderer,vendor} _site/web/
-          cp -r protocol _site/
-          for demo in demo-benchmark demo-cwc demo-tensor; do
-            mkdir "_site/examples/$demo"
-            cp "examples/$demo/archive.json" "_site/examples/$demo/"
-          done
-          bash scripts/catalog.sh _site/examples
-          echo '<meta http-equiv="refresh" content="0;url=web/gallery/">' > _site/index.html
-          touch _site/.nojekyll
+      - run: bash scripts/demo.sh
+      - run: node tests/renderer/check-demo.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -1,9 +1,9 @@
 # Shared browser renderer
 
-The static gallery and live server load the same native browser module,
+The public demo and live server load the same native browser module,
 The Mechanics distribution and vendored Apache ECharts. No build step is
 needed. Load fonts, The Mechanics CSS and behavior module, renderer.css
-and web/vendor/echarts.min.js as in web/gallery/index.html.
+and web/vendor/echarts.min.js as in web/live/index.html.
 
 Call `renderArchive(root, archive, {sinceMs})` with a complete view of the
 current window. The optional lower bound drops predecessor append rows

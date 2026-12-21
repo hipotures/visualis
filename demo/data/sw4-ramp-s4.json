@@ -1,0 +1,489 @@
+{
+  "protocol_version":1, "experiment_id":"sw4-ramp-s4",
+  "definitions":[{
+  "protocol_version": 1,
+  "experiment_id": "sw4-ramp-s4",
+  "version": 1,
+  "title": "sw4 · Ramp · seed 4",
+  "description": "Public flip-graph search replay. Elapsed times and ranks come from the original run. Calendar times are illustrative. Walker statistics sample 32 walks per displayed launch.",
+  "session": {
+    "id": "ramp",
+    "title": "SW4 · Ramp schedule",
+    "planned_trials": 4,
+    "group_id": "sw4",
+    "group_title": "sw4 (ZT)"
+  },
+  "datasets": [
+    {
+      "id": "progress",
+      "mode": "append",
+      "dimensions": [
+        {
+          "id": "time",
+          "type": "time",
+          "domain": "temporal"
+        },
+        {
+          "id": "rank",
+          "label": "Best rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "elapsed",
+          "label": "Elapsed",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        }
+      ]
+    },
+    {
+      "id": "improvements",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "result",
+          "type": "string"
+        },
+        {
+          "id": "elapsed",
+          "label": "Elapsed",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        },
+        {
+          "id": "wait",
+          "label": "Time since previous best",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        },
+        {
+          "id": "drop",
+          "label": "Rank reduction",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        }
+      ]
+    },
+    {
+      "id": "trial-identity",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "tensor",
+          "type": "string"
+        },
+        {
+          "id": "policies",
+          "type": "string"
+        },
+        {
+          "id": "seed",
+          "type": "string"
+        },
+        {
+          "id": "walkers",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "repeat",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        }
+      ]
+    },
+    {
+      "id": "summary",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "policy",
+          "type": "string"
+        },
+        {
+          "id": "start_rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "best_rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "target",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "wall_s",
+          "label": "Wall time",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        }
+      ]
+    },
+    {
+      "id": "rank-reference",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "naive_rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "catalog_zt",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "catalog_overall",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        }
+      ]
+    },
+    {
+      "id": "walks",
+      "mode": "append",
+      "dimensions": [
+        {
+          "id": "time",
+          "type": "time",
+          "domain": "temporal"
+        },
+        {
+          "id": "low",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "mean",
+          "label": "Mean rank",
+          "type": "number",
+          "precision": 3
+        },
+        {
+          "id": "high",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "nnz",
+          "label": "Mean nonzeros",
+          "type": "number",
+          "precision": 3
+        }
+      ]
+    }
+  ],
+  "widgets": [
+    {
+      "kind": "kpi",
+      "id": "metric-drop",
+      "title": "Rank reduction",
+      "datasets": [
+        "improvements"
+      ],
+      "field": "drop",
+      "reduce": "sum"
+    },
+    {
+      "kind": "kpi",
+      "id": "metric-wait",
+      "title": "Longest wait for a gain",
+      "datasets": [
+        "improvements"
+      ],
+      "field": "wait",
+      "reduce": "max"
+    },
+    {
+      "kind": "kpi",
+      "id": "metric-elapsed",
+      "title": "Last improvement",
+      "datasets": [
+        "improvements"
+      ],
+      "field": "elapsed",
+      "reduce": "last"
+    },
+    {
+      "id": "rank",
+      "title": "Best rank over time",
+      "kind": "chart",
+      "datasets": [
+        "progress"
+      ],
+      "option": {
+        "xAxis": {
+          "type": "time"
+        },
+        "yAxis": {
+          "type": "value",
+          "scale": true,
+          "name": "Rank",
+          "minInterval": 1
+        },
+        "series": [
+          {
+            "name": "Best rank",
+            "type": "line",
+            "showSymbol": false,
+            "encode": {
+              "x": "time",
+              "y": "rank"
+            },
+            "step": "end"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wait",
+      "kind": "chart",
+      "title": "Time to each new best",
+      "datasets": [
+        "improvements"
+      ],
+      "option": {
+        "xAxis": {
+          "type": "category",
+          "name": "Rank"
+        },
+        "yAxis": {
+          "type": "value",
+          "name": "Seconds"
+        },
+        "series": [
+          {
+            "name": "Wait time",
+            "type": "bar",
+            "encode": {
+              "x": "result",
+              "y": "wait"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "spread",
+      "title": "Rank across 32 walks",
+      "kind": "chart",
+      "datasets": [
+        "walks"
+      ],
+      "option": {
+        "xAxis": {
+          "type": "time"
+        },
+        "yAxis": {
+          "type": "value",
+          "scale": true,
+          "name": "Rank",
+          "minInterval": 1
+        },
+        "series": [
+          {
+            "name": "Minimum",
+            "type": "line",
+            "showSymbol": false,
+            "encode": {
+              "x": "time",
+              "y": "low"
+            }
+          },
+          {
+            "name": "Mean",
+            "type": "line",
+            "showSymbol": false,
+            "encode": {
+              "x": "time",
+              "y": "mean"
+            }
+          },
+          {
+            "name": "Maximum",
+            "type": "line",
+            "showSymbol": false,
+            "encode": {
+              "x": "time",
+              "y": "high"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "density",
+      "title": "Scheme complexity",
+      "kind": "chart",
+      "datasets": [
+        "walks"
+      ],
+      "option": {
+        "xAxis": {
+          "type": "time"
+        },
+        "yAxis": {
+          "type": "value",
+          "scale": true,
+          "name": "Nonzero coefficients",
+          "minInterval": 1
+        },
+        "series": [
+          {
+            "name": "Mean nonzeros",
+            "type": "line",
+            "showSymbol": false,
+            "encode": {
+              "x": "time",
+              "y": "nnz"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "table",
+      "id": "history",
+      "title": "Improvements",
+      "datasets": [
+        "improvements"
+      ]
+    }
+  ],
+  "layout": [
+    {
+      "title": "Overview",
+      "panels": [
+        {
+          "title": "Run totals",
+          "columns": 3,
+          "widgets": [
+            "metric-drop",
+            "metric-wait",
+            "metric-elapsed"
+          ]
+        },
+        {
+          "title": "Search trajectory",
+          "columns": 2,
+          "widgets": [
+            "rank",
+            "wait"
+          ]
+        },
+        {
+          "title": "Walker sample",
+          "columns": 2,
+          "widgets": [
+            "spread",
+            "density"
+          ]
+        },
+        {
+          "title": "Rank history",
+          "columns": 1,
+          "widgets": [
+            "history"
+          ]
+        }
+      ]
+    }
+  ]
+}],
+  "measurements":[
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m000","observed_at":"2026-12-01T15:00:00.000Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:00.000Z","rank":64,"elapsed":0}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m001","observed_at":"2026-12-01T15:00:00.118Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.118Z","low":58,"mean":60.25,"high":63,"nnz":487}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m002","observed_at":"2026-12-01T15:00:00.154Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:00.154Z","rank":56,"elapsed":0.154}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m003","observed_at":"2026-12-01T15:00:00.160Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.160Z","low":57,"mean":59.59,"high":62,"nnz":507.94}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m004","observed_at":"2026-12-01T15:00:00.194Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:00.194Z","rank":55,"elapsed":0.194}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m005","observed_at":"2026-12-01T15:00:00.202Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.202Z","low":57,"mean":58.91,"high":61,"nnz":506.5}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m006","observed_at":"2026-12-01T15:00:00.230Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:00.230Z","rank":53,"elapsed":0.23}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m007","observed_at":"2026-12-01T15:00:00.239Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.239Z","low":56,"mean":58.63,"high":61,"nnz":516.22}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m008","observed_at":"2026-12-01T15:00:00.281Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.281Z","low":55,"mean":57.97,"high":61,"nnz":523.47}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m009","observed_at":"2026-12-01T15:00:00.310Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:00.310Z","rank":50,"elapsed":0.31}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m010","observed_at":"2026-12-01T15:00:00.325Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.325Z","low":49,"mean":49.88,"high":50,"nnz":440.25}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m011","observed_at":"2026-12-01T15:00:00.351Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:00.351Z","rank":49,"elapsed":0.351}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m012","observed_at":"2026-12-01T15:00:00.368Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.368Z","low":47,"mean":49.59,"high":50,"nnz":435.25}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m013","observed_at":"2026-12-01T15:00:00.394Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:00.394Z","rank":47,"elapsed":0.394}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m014","observed_at":"2026-12-01T15:00:00.416Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.416Z","low":45,"mean":48.97,"high":50,"nnz":432.16}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m015","observed_at":"2026-12-01T15:00:00.446Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:00.446Z","rank":44,"elapsed":0.446}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m016","observed_at":"2026-12-01T15:00:00.473Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.473Z","low":44,"mean":48.66,"high":50,"nnz":427.38}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m017","observed_at":"2026-12-01T15:00:00.502Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:00.502Z","rank":42,"elapsed":0.502}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m018","observed_at":"2026-12-01T15:00:00.537Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.537Z","low":43,"mean":47.97,"high":50,"nnz":417.03}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m019","observed_at":"2026-12-01T15:00:00.610Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.610Z","low":41,"mean":42.09,"high":43,"nnz":362}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m020","observed_at":"2026-12-01T15:00:00.640Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:00.640Z","rank":39,"elapsed":0.64}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m021","observed_at":"2026-12-01T15:00:00.691Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.691Z","low":40,"mean":41.41,"high":43,"nnz":359.06}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m022","observed_at":"2026-12-01T15:00:00.724Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:00.724Z","rank":38,"elapsed":0.724}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m023","observed_at":"2026-12-01T15:00:00.787Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.787Z","low":39,"mean":41.09,"high":43,"nnz":361}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m024","observed_at":"2026-12-01T15:00:00.895Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:00.895Z","low":39,"mean":40.66,"high":43,"nnz":355.25}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m025","observed_at":"2026-12-01T15:00:00.925Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:00.925Z","rank":37,"elapsed":0.925}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m026","observed_at":"2026-12-01T15:00:01.023Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:01.023Z","low":39,"mean":40.44,"high":43,"nnz":351.22}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m027","observed_at":"2026-12-01T15:00:01.175Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:01.175Z","low":38,"mean":39.13,"high":40,"nnz":337.28}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m028","observed_at":"2026-12-01T15:00:01.203Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:01.203Z","rank":36,"elapsed":1.203}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m029","observed_at":"2026-12-01T15:00:01.354Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:01.354Z","low":38,"mean":39.09,"high":40,"nnz":339.63}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m030","observed_at":"2026-12-01T15:00:01.575Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:01.575Z","low":36,"mean":39,"high":40,"nnz":342.25}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m031","observed_at":"2026-12-01T15:00:01.846Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:01.846Z","low":36,"mean":38.94,"high":40,"nnz":342.41}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m032","observed_at":"2026-12-01T15:00:01.873Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T15:00:01.873Z","rank":35,"elapsed":1.873}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m033","observed_at":"2026-12-01T15:00:02.176Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:02.176Z","low":36,"mean":38.91,"high":40,"nnz":334.81}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m034","observed_at":"2026-12-01T15:00:02.585Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:02.585Z","low":36,"mean":36.75,"high":38,"nnz":312.25}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m035","observed_at":"2026-12-01T15:00:03.079Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:03.079Z","low":36,"mean":36.75,"high":38,"nnz":313.47}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m036","observed_at":"2026-12-01T15:00:03.696Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:03.696Z","low":36,"mean":36.69,"high":38,"nnz":310.16}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m037","observed_at":"2026-12-01T15:00:04.463Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:04.463Z","low":36,"mean":36.69,"high":38,"nnz":310.53}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m038","observed_at":"2026-12-01T15:00:05.409Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:05.409Z","low":36,"mean":36.69,"high":38,"nnz":312.19}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m039","observed_at":"2026-12-01T15:00:06.589Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:06.589Z","low":35,"mean":35.66,"high":36,"nnz":316.78}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m040","observed_at":"2026-12-01T15:00:08.069Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:08.069Z","low":35,"mean":35.66,"high":36,"nnz":315.72}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m041","observed_at":"2026-12-01T15:00:09.840Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:09.840Z","low":35,"mean":35.66,"high":36,"nnz":311.84}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m042","observed_at":"2026-12-01T15:00:11.607Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:11.607Z","low":35,"mean":35.66,"high":36,"nnz":317}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m043","observed_at":"2026-12-01T15:00:13.371Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:13.371Z","low":35,"mean":35.66,"high":36,"nnz":315.19}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m044","observed_at":"2026-12-01T15:00:15.140Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:15.140Z","low":35,"mean":35.66,"high":36,"nnz":318.13}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m045","observed_at":"2026-12-01T15:00:16.911Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:16.911Z","low":35,"mean":35.66,"high":36,"nnz":314.53}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m046","observed_at":"2026-12-01T15:00:18.682Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:18.682Z","low":35,"mean":35.66,"high":36,"nnz":316.75}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m047","observed_at":"2026-12-01T15:00:20.461Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:20.461Z","low":35,"mean":35.66,"high":36,"nnz":313.59}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m048","observed_at":"2026-12-01T15:00:22.229Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:22.229Z","low":35,"mean":35.66,"high":36,"nnz":318.91}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m049","observed_at":"2026-12-01T15:00:24.005Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:24.005Z","low":35,"mean":35.66,"high":36,"nnz":315.19}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m050","observed_at":"2026-12-01T15:00:25.808Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:25.808Z","low":35,"mean":35.66,"high":36,"nnz":316.91}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m051","observed_at":"2026-12-01T15:00:27.599Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:27.599Z","low":35,"mean":35.66,"high":36,"nnz":315.53}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m052","observed_at":"2026-12-01T15:00:29.363Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:29.363Z","low":35,"mean":35.66,"high":36,"nnz":313.88}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m053","observed_at":"2026-12-01T15:00:31.157Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:31.157Z","low":35,"mean":35.66,"high":36,"nnz":319.59}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m054","observed_at":"2026-12-01T15:00:32.934Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:32.934Z","low":35,"mean":35.66,"high":36,"nnz":322.44}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m055","observed_at":"2026-12-01T15:00:34.610Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:34.610Z","low":35,"mean":35.66,"high":36,"nnz":320.63}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m056","observed_at":"2026-12-01T15:00:36.296Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:36.296Z","low":35,"mean":35.66,"high":36,"nnz":318.88}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m057","observed_at":"2026-12-01T15:00:37.983Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:37.983Z","low":35,"mean":35.66,"high":36,"nnz":318.03}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m058","observed_at":"2026-12-01T15:00:39.671Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:39.671Z","low":35,"mean":35.66,"high":36,"nnz":315.88}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m059","observed_at":"2026-12-01T15:00:41.350Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:41.350Z","low":35,"mean":35.66,"high":36,"nnz":317.28}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m060","observed_at":"2026-12-01T15:00:43.045Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:43.045Z","low":35,"mean":35.66,"high":36,"nnz":316.19}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m061","observed_at":"2026-12-01T15:00:44.718Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:44.718Z","low":35,"mean":35.66,"high":36,"nnz":321.69}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m062","observed_at":"2026-12-01T15:00:46.514Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:46.514Z","low":35,"mean":35.66,"high":36,"nnz":318.5}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m063","observed_at":"2026-12-01T15:00:48.311Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:48.311Z","low":35,"mean":35.66,"high":36,"nnz":321.84}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m064","observed_at":"2026-12-01T15:00:50.126Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:50.126Z","low":35,"mean":35.66,"high":36,"nnz":317.13}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m065","observed_at":"2026-12-01T15:00:52.004Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:52.004Z","low":35,"mean":35.66,"high":36,"nnz":317.66}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m066","observed_at":"2026-12-01T15:00:53.885Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:53.885Z","low":35,"mean":35.66,"high":36,"nnz":320.22}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m067","observed_at":"2026-12-01T15:00:55.764Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:55.764Z","low":35,"mean":35.66,"high":36,"nnz":314.63}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m068","observed_at":"2026-12-01T15:00:57.636Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:57.636Z","low":35,"mean":35.66,"high":36,"nnz":317.13}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m069","observed_at":"2026-12-01T15:00:59.512Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:00:59.512Z","low":35,"mean":35.66,"high":36,"nnz":315.31}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m070","observed_at":"2026-12-01T15:01:01.390Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T15:01:01.390Z","low":35,"mean":35.66,"high":36,"nnz":318.13}]}},
+    {"protocol_version":1,"experiment_id":"sw4-ramp-s4","definition_version":1,"measurement_id":"m071","observed_at":"2026-12-01T15:01:01.431Z","status":"completed","datasets":{"progress":[{"time":"2026-12-01T15:01:01.431Z","rank":35,"elapsed":61.431}],"improvements":[{"result":"56","elapsed":0.154,"wait":0.154,"drop":8},{"result":"55","elapsed":0.194,"wait":0.04,"drop":1},{"result":"53","elapsed":0.23,"wait":0.036,"drop":2},{"result":"50","elapsed":0.31,"wait":0.08,"drop":3},{"result":"49","elapsed":0.351,"wait":0.041,"drop":1},{"result":"47","elapsed":0.394,"wait":0.043,"drop":2},{"result":"44","elapsed":0.446,"wait":0.052,"drop":3},{"result":"42","elapsed":0.502,"wait":0.056,"drop":2},{"result":"39","elapsed":0.64,"wait":0.138,"drop":3},{"result":"38","elapsed":0.724,"wait":0.084,"drop":1},{"result":"37","elapsed":0.925,"wait":0.201,"drop":1},{"result":"36","elapsed":1.203,"wait":0.278,"drop":1},{"result":"35","elapsed":1.873,"wait":0.67,"drop":1}],"trial-identity":[{"tensor":"sw4","policies":"Ramp","seed":"4","walkers":4096,"repeat":3}],"summary":[{"policy":"Ramp","start_rank":64,"best_rank":35,"target":33,"wall_s":61.431}],"rank-reference":[{"naive_rank":64,"catalog_zt":33,"catalog_overall":31}]}}
+  ]
+}

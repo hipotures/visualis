@@ -1,0 +1,540 @@
+{
+  "protocol_version":1, "experiment_id":"sw4-pool-ls2k-s3",
+  "definitions":[{
+  "protocol_version": 1,
+  "experiment_id": "sw4-pool-ls2k-s3",
+  "version": 1,
+  "title": "sw4 · Pool · 2k steps · seed 3",
+  "description": "Public flip-graph search replay. Elapsed times and ranks come from the original run. Calendar times are illustrative. Walker statistics sample 32 walks per displayed launch.",
+  "session": {
+    "id": "pool",
+    "title": "SW4 · Sharing elite solutions",
+    "planned_trials": 5,
+    "group_id": "sw4",
+    "group_title": "sw4 (ZT)"
+  },
+  "datasets": [
+    {
+      "id": "progress",
+      "mode": "append",
+      "dimensions": [
+        {
+          "id": "time",
+          "type": "time",
+          "domain": "temporal"
+        },
+        {
+          "id": "rank",
+          "label": "Best rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "elapsed",
+          "label": "Elapsed",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        }
+      ]
+    },
+    {
+      "id": "improvements",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "result",
+          "type": "string"
+        },
+        {
+          "id": "elapsed",
+          "label": "Elapsed",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        },
+        {
+          "id": "wait",
+          "label": "Time since previous best",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        },
+        {
+          "id": "drop",
+          "label": "Rank reduction",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        }
+      ]
+    },
+    {
+      "id": "trial-identity",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "tensor",
+          "type": "string"
+        },
+        {
+          "id": "policies",
+          "type": "string"
+        },
+        {
+          "id": "seed",
+          "type": "string"
+        },
+        {
+          "id": "walkers",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "repeat",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        }
+      ]
+    },
+    {
+      "id": "summary",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "policy",
+          "type": "string"
+        },
+        {
+          "id": "start_rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "best_rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "target",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "wall_s",
+          "label": "Wall time",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        }
+      ]
+    },
+    {
+      "id": "rank-reference",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "naive_rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "catalog_zt",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "catalog_overall",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        }
+      ]
+    },
+    {
+      "id": "walks",
+      "mode": "append",
+      "dimensions": [
+        {
+          "id": "time",
+          "type": "time",
+          "domain": "temporal"
+        },
+        {
+          "id": "low",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "mean",
+          "label": "Mean rank",
+          "type": "number",
+          "precision": 3
+        },
+        {
+          "id": "high",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "nnz",
+          "label": "Mean nonzeros",
+          "type": "number",
+          "precision": 3
+        }
+      ]
+    }
+  ],
+  "widgets": [
+    {
+      "kind": "kpi",
+      "id": "metric-drop",
+      "title": "Rank reduction",
+      "datasets": [
+        "improvements"
+      ],
+      "field": "drop",
+      "reduce": "sum"
+    },
+    {
+      "kind": "kpi",
+      "id": "metric-wait",
+      "title": "Longest wait for a gain",
+      "datasets": [
+        "improvements"
+      ],
+      "field": "wait",
+      "reduce": "max"
+    },
+    {
+      "kind": "kpi",
+      "id": "metric-elapsed",
+      "title": "Last improvement",
+      "datasets": [
+        "improvements"
+      ],
+      "field": "elapsed",
+      "reduce": "last"
+    },
+    {
+      "id": "rank",
+      "title": "Best rank over time",
+      "kind": "chart",
+      "datasets": [
+        "progress"
+      ],
+      "option": {
+        "xAxis": {
+          "type": "time"
+        },
+        "yAxis": {
+          "type": "value",
+          "scale": true,
+          "name": "Rank",
+          "minInterval": 1
+        },
+        "series": [
+          {
+            "name": "Best rank",
+            "type": "line",
+            "showSymbol": false,
+            "encode": {
+              "x": "time",
+              "y": "rank"
+            },
+            "step": "end"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wait",
+      "kind": "chart",
+      "title": "Time to each new best · log scale",
+      "datasets": [
+        "improvements"
+      ],
+      "option": {
+        "xAxis": {
+          "type": "category",
+          "name": "Rank"
+        },
+        "yAxis": {
+          "type": "log",
+          "name": "Seconds (log)",
+          "min": 0.01
+        },
+        "series": [
+          {
+            "name": "Wait time",
+            "type": "line",
+            "symbolSize": 7,
+            "encode": {
+              "x": "result",
+              "y": "wait"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "spread",
+      "title": "Rank across 32 walks",
+      "kind": "chart",
+      "datasets": [
+        "walks"
+      ],
+      "option": {
+        "xAxis": {
+          "type": "time"
+        },
+        "yAxis": {
+          "type": "value",
+          "scale": true,
+          "name": "Rank",
+          "minInterval": 1
+        },
+        "series": [
+          {
+            "name": "Minimum",
+            "type": "line",
+            "showSymbol": false,
+            "encode": {
+              "x": "time",
+              "y": "low"
+            }
+          },
+          {
+            "name": "Mean",
+            "type": "line",
+            "showSymbol": false,
+            "encode": {
+              "x": "time",
+              "y": "mean"
+            }
+          },
+          {
+            "name": "Maximum",
+            "type": "line",
+            "showSymbol": false,
+            "encode": {
+              "x": "time",
+              "y": "high"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "density",
+      "title": "Scheme complexity",
+      "kind": "chart",
+      "datasets": [
+        "walks"
+      ],
+      "option": {
+        "xAxis": {
+          "type": "time"
+        },
+        "yAxis": {
+          "type": "value",
+          "scale": true,
+          "name": "Nonzero coefficients",
+          "minInterval": 1
+        },
+        "series": [
+          {
+            "name": "Mean nonzeros",
+            "type": "line",
+            "showSymbol": false,
+            "encode": {
+              "x": "time",
+              "y": "nnz"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "table",
+      "id": "history",
+      "title": "Improvements",
+      "datasets": [
+        "improvements"
+      ]
+    }
+  ],
+  "layout": [
+    {
+      "title": "Overview",
+      "panels": [
+        {
+          "title": "Run totals",
+          "columns": 3,
+          "widgets": [
+            "metric-drop",
+            "metric-wait",
+            "metric-elapsed"
+          ]
+        },
+        {
+          "title": "Search trajectory",
+          "columns": 2,
+          "widgets": [
+            "rank",
+            "wait"
+          ]
+        },
+        {
+          "title": "Walker sample",
+          "columns": 2,
+          "widgets": [
+            "spread",
+            "density"
+          ]
+        },
+        {
+          "title": "Rank history",
+          "columns": 1,
+          "widgets": [
+            "history"
+          ]
+        }
+      ]
+    }
+  ]
+}],
+  "measurements":[
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m000","observed_at":"2026-12-01T10:00:00.000Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:00.000Z","rank":64,"elapsed":0}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m001","observed_at":"2026-12-01T10:00:00.128Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:00.128Z","low":55,"mean":59,"high":62,"nnz":501.28}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m002","observed_at":"2026-12-01T10:00:00.162Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:00.162Z","rank":53,"elapsed":0.162}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m003","observed_at":"2026-12-01T10:00:00.211Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:00.211Z","rank":52,"elapsed":0.211}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m004","observed_at":"2026-12-01T10:00:00.258Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:00.258Z","rank":51,"elapsed":0.258}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m005","observed_at":"2026-12-01T10:00:00.306Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:00.306Z","rank":49,"elapsed":0.306}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m006","observed_at":"2026-12-01T10:00:00.354Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:00.354Z","rank":48,"elapsed":0.354}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m007","observed_at":"2026-12-01T10:00:00.401Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:00.401Z","rank":47,"elapsed":0.401}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m008","observed_at":"2026-12-01T10:00:00.449Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:00.449Z","rank":45,"elapsed":0.449}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m009","observed_at":"2026-12-01T10:00:00.492Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:00.492Z","rank":44,"elapsed":0.492}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m010","observed_at":"2026-12-01T10:00:00.589Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:00.589Z","rank":43,"elapsed":0.589}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m011","observed_at":"2026-12-01T10:00:00.635Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:00.635Z","rank":42,"elapsed":0.635}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m012","observed_at":"2026-12-01T10:00:00.781Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:00.781Z","rank":41,"elapsed":0.781}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m013","observed_at":"2026-12-01T10:00:00.855Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:00.855Z","rank":40,"elapsed":0.855}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m014","observed_at":"2026-12-01T10:00:01.067Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:01.067Z","rank":39,"elapsed":1.067}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m015","observed_at":"2026-12-01T10:00:01.173Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:01.173Z","rank":38,"elapsed":1.173}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m016","observed_at":"2026-12-01T10:00:01.192Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:01.192Z","low":41,"mean":47.16,"high":53,"nnz":413.5}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m017","observed_at":"2026-12-01T10:00:01.350Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:01.350Z","rank":37,"elapsed":1.35}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m018","observed_at":"2026-12-01T10:00:01.763Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:01.763Z","rank":36,"elapsed":1.763}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m019","observed_at":"2026-12-01T10:00:02.079Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:02.079Z","low":37,"mean":37.16,"high":39,"nnz":332.16}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m020","observed_at":"2026-12-01T10:00:02.951Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:02.951Z","low":37,"mean":37.16,"high":39,"nnz":330.78}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m021","observed_at":"2026-12-01T10:00:03.318Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:03.318Z","rank":35,"elapsed":3.318}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m022","observed_at":"2026-12-01T10:00:03.807Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:03.807Z","low":35,"mean":36.84,"high":38,"nnz":324.97}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m023","observed_at":"2026-12-01T10:00:04.681Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:04.681Z","low":35,"mean":36.81,"high":37,"nnz":331.81}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m024","observed_at":"2026-12-01T10:00:05.594Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:05.594Z","low":35,"mean":36.81,"high":37,"nnz":328.22}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m025","observed_at":"2026-12-01T10:00:06.436Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:06.436Z","low":35,"mean":36.81,"high":37,"nnz":324.31}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m026","observed_at":"2026-12-01T10:00:07.208Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:07.208Z","low":35,"mean":36.78,"high":37,"nnz":325.22}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m027","observed_at":"2026-12-01T10:00:07.961Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:07.961Z","low":35,"mean":36.78,"high":37,"nnz":325.56}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m028","observed_at":"2026-12-01T10:00:08.705Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:08.705Z","low":35,"mean":36.78,"high":37,"nnz":333.28}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m029","observed_at":"2026-12-01T10:00:09.418Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:09.418Z","low":35,"mean":36.78,"high":37,"nnz":327.19}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m030","observed_at":"2026-12-01T10:00:10.162Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:10.162Z","low":35,"mean":36.78,"high":37,"nnz":328.34}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m031","observed_at":"2026-12-01T10:00:10.945Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:10.945Z","low":35,"mean":36.78,"high":37,"nnz":331.97}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m032","observed_at":"2026-12-01T10:00:11.691Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:11.691Z","low":35,"mean":36.78,"high":37,"nnz":331.09}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m033","observed_at":"2026-12-01T10:00:12.470Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:12.470Z","low":35,"mean":36.78,"high":37,"nnz":324}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m034","observed_at":"2026-12-01T10:00:13.260Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:13.260Z","low":35,"mean":36.78,"high":37,"nnz":329.16}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m035","observed_at":"2026-12-01T10:00:14.030Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:14.030Z","low":35,"mean":36.75,"high":37,"nnz":327.28}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m036","observed_at":"2026-12-01T10:00:14.794Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:14.794Z","low":35,"mean":36.75,"high":37,"nnz":326.28}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m037","observed_at":"2026-12-01T10:00:15.594Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:15.594Z","low":35,"mean":36.75,"high":37,"nnz":330.31}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m038","observed_at":"2026-12-01T10:00:16.362Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:16.362Z","low":35,"mean":36.72,"high":37,"nnz":328.44}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m039","observed_at":"2026-12-01T10:00:17.112Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:17.112Z","low":35,"mean":36.72,"high":37,"nnz":327.59}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m040","observed_at":"2026-12-01T10:00:17.859Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:17.859Z","low":35,"mean":36.72,"high":37,"nnz":328.72}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m041","observed_at":"2026-12-01T10:00:18.649Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:18.649Z","low":35,"mean":36.69,"high":37,"nnz":323.13}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m042","observed_at":"2026-12-01T10:00:19.449Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:19.449Z","low":35,"mean":36.63,"high":37,"nnz":328.47}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m043","observed_at":"2026-12-01T10:00:20.216Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:20.216Z","low":35,"mean":36.63,"high":37,"nnz":327.69}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m044","observed_at":"2026-12-01T10:00:20.991Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:20.991Z","low":35,"mean":36.63,"high":37,"nnz":329.94}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m045","observed_at":"2026-12-01T10:00:21.711Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:21.711Z","low":35,"mean":36.66,"high":38,"nnz":330.19}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m046","observed_at":"2026-12-01T10:00:22.434Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:22.434Z","low":35,"mean":36.66,"high":38,"nnz":325.91}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m047","observed_at":"2026-12-01T10:00:23.144Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:23.144Z","low":35,"mean":36.69,"high":38,"nnz":330.19}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m048","observed_at":"2026-12-01T10:00:23.887Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:23.887Z","low":35,"mean":36.69,"high":38,"nnz":328.03}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m049","observed_at":"2026-12-01T10:00:24.605Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:24.605Z","low":35,"mean":36.66,"high":38,"nnz":328.31}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m050","observed_at":"2026-12-01T10:00:25.343Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:25.343Z","low":35,"mean":36.66,"high":38,"nnz":325.47}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m051","observed_at":"2026-12-01T10:00:26.042Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:26.042Z","low":35,"mean":36.69,"high":38,"nnz":331.38}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m052","observed_at":"2026-12-01T10:00:26.802Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:26.802Z","low":35,"mean":36.66,"high":38,"nnz":327.5}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m053","observed_at":"2026-12-01T10:00:27.567Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:27.567Z","low":35,"mean":36.66,"high":38,"nnz":325.56}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m054","observed_at":"2026-12-01T10:00:28.325Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:28.325Z","low":35,"mean":36.66,"high":38,"nnz":327}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m055","observed_at":"2026-12-01T10:00:29.079Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:29.079Z","low":35,"mean":36.63,"high":37,"nnz":329.97}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m056","observed_at":"2026-12-01T10:00:29.842Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:29.842Z","low":35,"mean":36.63,"high":37,"nnz":328.47}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m057","observed_at":"2026-12-01T10:00:30.606Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:30.606Z","low":35,"mean":36.63,"high":37,"nnz":331.31}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m058","observed_at":"2026-12-01T10:00:31.348Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:31.348Z","low":35,"mean":36.63,"high":37,"nnz":327.31}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m059","observed_at":"2026-12-01T10:00:32.118Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:32.118Z","low":35,"mean":36.63,"high":37,"nnz":327.88}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m060","observed_at":"2026-12-01T10:00:32.876Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:32.876Z","low":35,"mean":36.63,"high":37,"nnz":327.25}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m061","observed_at":"2026-12-01T10:00:33.653Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:33.653Z","low":35,"mean":36.63,"high":37,"nnz":329.06}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m062","observed_at":"2026-12-01T10:00:34.438Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:34.438Z","low":35,"mean":36.63,"high":37,"nnz":328.16}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m063","observed_at":"2026-12-01T10:00:35.217Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:35.217Z","low":35,"mean":36.63,"high":37,"nnz":329.84}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m064","observed_at":"2026-12-01T10:00:35.989Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:35.989Z","low":35,"mean":36.63,"high":37,"nnz":326}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m065","observed_at":"2026-12-01T10:00:36.696Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:36.696Z","low":35,"mean":36.63,"high":37,"nnz":327.47}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m066","observed_at":"2026-12-01T10:00:37.434Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:37.434Z","low":35,"mean":36.59,"high":37,"nnz":327.16}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m067","observed_at":"2026-12-01T10:00:38.197Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:38.197Z","low":35,"mean":36.63,"high":37,"nnz":328.88}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m068","observed_at":"2026-12-01T10:00:38.974Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:38.974Z","low":35,"mean":36.66,"high":38,"nnz":327.28}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m069","observed_at":"2026-12-01T10:00:39.771Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:39.771Z","low":35,"mean":36.66,"high":38,"nnz":326.03}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m070","observed_at":"2026-12-01T10:00:40.559Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:40.559Z","low":35,"mean":36.63,"high":37,"nnz":327.28}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m071","observed_at":"2026-12-01T10:00:41.362Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:41.362Z","low":35,"mean":36.63,"high":37,"nnz":327.28}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m072","observed_at":"2026-12-01T10:00:42.141Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:42.141Z","low":35,"mean":36.59,"high":37,"nnz":326.84}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m073","observed_at":"2026-12-01T10:00:42.914Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:42.914Z","low":35,"mean":36.56,"high":37,"nnz":325.13}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m074","observed_at":"2026-12-01T10:00:43.716Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:43.716Z","low":35,"mean":36.56,"high":37,"nnz":326.66}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m075","observed_at":"2026-12-01T10:00:44.483Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:44.483Z","low":35,"mean":36.56,"high":37,"nnz":325.75}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m076","observed_at":"2026-12-01T10:00:45.166Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:45.166Z","low":35,"mean":36.59,"high":38,"nnz":324.59}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m077","observed_at":"2026-12-01T10:00:45.863Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:45.863Z","low":35,"mean":36.59,"high":38,"nnz":329.59}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m078","observed_at":"2026-12-01T10:00:46.570Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:46.570Z","low":35,"mean":36.56,"high":37,"nnz":329.5}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m079","observed_at":"2026-12-01T10:00:47.288Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:47.288Z","low":35,"mean":36.56,"high":37,"nnz":328.06}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m080","observed_at":"2026-12-01T10:00:47.844Z","status":"running","datasets":{"progress":[{"time":"2026-12-01T10:00:47.844Z","rank":34,"elapsed":47.844}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m081","observed_at":"2026-12-01T10:00:48.006Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:48.006Z","low":35,"mean":36.59,"high":38,"nnz":328.59}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m082","observed_at":"2026-12-01T10:00:48.716Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:48.716Z","low":35,"mean":36.59,"high":38,"nnz":327.47}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m083","observed_at":"2026-12-01T10:00:49.429Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:49.429Z","low":35,"mean":36.56,"high":38,"nnz":326.31}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m084","observed_at":"2026-12-01T10:00:50.142Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:50.142Z","low":35,"mean":36.53,"high":37,"nnz":330.69}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m085","observed_at":"2026-12-01T10:00:50.835Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:50.835Z","low":35,"mean":36.53,"high":37,"nnz":328.84}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m086","observed_at":"2026-12-01T10:00:51.548Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:51.548Z","low":35,"mean":36.53,"high":37,"nnz":328.97}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m087","observed_at":"2026-12-01T10:00:52.263Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:52.263Z","low":35,"mean":36.53,"high":37,"nnz":326.69}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m088","observed_at":"2026-12-01T10:00:52.973Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:52.973Z","low":35,"mean":36.53,"high":37,"nnz":324.53}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m089","observed_at":"2026-12-01T10:00:53.713Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:53.713Z","low":35,"mean":36.5,"high":37,"nnz":330.66}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m090","observed_at":"2026-12-01T10:00:54.410Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:54.410Z","low":35,"mean":36.5,"high":37,"nnz":329.19}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m091","observed_at":"2026-12-01T10:00:55.123Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:55.123Z","low":35,"mean":36.5,"high":37,"nnz":329}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m092","observed_at":"2026-12-01T10:00:55.842Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:55.842Z","low":35,"mean":36.47,"high":37,"nnz":328.25}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m093","observed_at":"2026-12-01T10:00:56.581Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:56.581Z","low":35,"mean":36.47,"high":37,"nnz":330.06}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m094","observed_at":"2026-12-01T10:00:57.290Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:57.290Z","low":35,"mean":36.47,"high":37,"nnz":328.09}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m095","observed_at":"2026-12-01T10:00:58.016Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:58.016Z","low":35,"mean":36.44,"high":37,"nnz":327.72}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m096","observed_at":"2026-12-01T10:00:58.741Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:58.741Z","low":35,"mean":36.44,"high":37,"nnz":328.47}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m097","observed_at":"2026-12-01T10:00:59.445Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:00:59.445Z","low":35,"mean":36.41,"high":37,"nnz":329}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m098","observed_at":"2026-12-01T10:01:00.170Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:00.170Z","low":35,"mean":36.44,"high":38,"nnz":327.53}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m099","observed_at":"2026-12-01T10:01:00.885Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:00.885Z","low":35,"mean":36.41,"high":37,"nnz":325.22}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m100","observed_at":"2026-12-01T10:01:01.586Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:01.586Z","low":35,"mean":36.41,"high":38,"nnz":327.38}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m101","observed_at":"2026-12-01T10:01:02.294Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:02.294Z","low":35,"mean":36.38,"high":37,"nnz":326.38}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m102","observed_at":"2026-12-01T10:01:02.994Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:02.994Z","low":35,"mean":36.38,"high":37,"nnz":331.34}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m103","observed_at":"2026-12-01T10:01:03.700Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:03.700Z","low":35,"mean":36.38,"high":37,"nnz":327.81}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m104","observed_at":"2026-12-01T10:01:04.413Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:04.413Z","low":35,"mean":36.38,"high":37,"nnz":330.72}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m105","observed_at":"2026-12-01T10:01:05.127Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:05.127Z","low":35,"mean":36.34,"high":37,"nnz":328.31}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m106","observed_at":"2026-12-01T10:01:05.831Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:05.831Z","low":35,"mean":36.34,"high":37,"nnz":329.47}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m107","observed_at":"2026-12-01T10:01:06.505Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:06.505Z","low":35,"mean":36.34,"high":37,"nnz":325.94}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m108","observed_at":"2026-12-01T10:01:07.190Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:07.190Z","low":35,"mean":36.34,"high":37,"nnz":327.31}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m109","observed_at":"2026-12-01T10:01:07.859Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:07.859Z","low":35,"mean":36.34,"high":37,"nnz":329.16}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m110","observed_at":"2026-12-01T10:01:08.532Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:08.532Z","low":35,"mean":36.34,"high":37,"nnz":328.41}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m111","observed_at":"2026-12-01T10:01:09.244Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:09.244Z","low":35,"mean":36.34,"high":37,"nnz":330.47}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m112","observed_at":"2026-12-01T10:01:09.986Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:09.986Z","low":35,"mean":36.34,"high":37,"nnz":328.59}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m113","observed_at":"2026-12-01T10:01:10.700Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:10.700Z","low":35,"mean":36.34,"high":37,"nnz":326.34}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m114","observed_at":"2026-12-01T10:01:11.415Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:11.415Z","low":35,"mean":36.34,"high":37,"nnz":325.06}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m115","observed_at":"2026-12-01T10:01:12.166Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:12.166Z","low":35,"mean":36.34,"high":37,"nnz":323.19}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m116","observed_at":"2026-12-01T10:01:12.907Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:12.907Z","low":35,"mean":36.34,"high":37,"nnz":329.84}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m117","observed_at":"2026-12-01T10:01:13.634Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:13.634Z","low":35,"mean":36.34,"high":37,"nnz":328.09}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m118","observed_at":"2026-12-01T10:01:14.375Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:14.375Z","low":35,"mean":36.31,"high":37,"nnz":327.38}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m119","observed_at":"2026-12-01T10:01:15.017Z","status":"running","datasets":{"walks":[{"time":"2026-12-01T10:01:15.017Z","low":35,"mean":36.31,"high":37,"nnz":327.91}]}},
+    {"protocol_version":1,"experiment_id":"sw4-pool-ls2k-s3","definition_version":1,"measurement_id":"m120","observed_at":"2026-12-01T10:01:15.026Z","status":"completed","datasets":{"progress":[{"time":"2026-12-01T10:01:15.026Z","rank":34,"elapsed":75.026}],"improvements":[{"result":"53","elapsed":0.162,"wait":0.162,"drop":11},{"result":"52","elapsed":0.211,"wait":0.049,"drop":1},{"result":"51","elapsed":0.258,"wait":0.047,"drop":1},{"result":"49","elapsed":0.306,"wait":0.048,"drop":2},{"result":"48","elapsed":0.354,"wait":0.048,"drop":1},{"result":"47","elapsed":0.401,"wait":0.047,"drop":1},{"result":"45","elapsed":0.449,"wait":0.048,"drop":2},{"result":"44","elapsed":0.492,"wait":0.043,"drop":1},{"result":"43","elapsed":0.589,"wait":0.097,"drop":1},{"result":"42","elapsed":0.635,"wait":0.046,"drop":1},{"result":"41","elapsed":0.781,"wait":0.146,"drop":1},{"result":"40","elapsed":0.855,"wait":0.074,"drop":1},{"result":"39","elapsed":1.067,"wait":0.212,"drop":1},{"result":"38","elapsed":1.173,"wait":0.106,"drop":1},{"result":"37","elapsed":1.35,"wait":0.177,"drop":1},{"result":"36","elapsed":1.763,"wait":0.413,"drop":1},{"result":"35","elapsed":3.318,"wait":1.555,"drop":1},{"result":"34","elapsed":47.844,"wait":44.526,"drop":1}],"trial-identity":[{"tensor":"sw4","policies":"Pool · 2k steps","seed":"3","walkers":4096,"repeat":2}],"summary":[{"policy":"Pool · 2k steps","start_rank":64,"best_rank":34,"target":33,"wall_s":75.026}],"rank-reference":[{"naive_rank":64,"catalog_zt":33,"catalog_overall":31}]}}
+  ]
+}

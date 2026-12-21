@@ -29,5 +29,5 @@ exposure. Do not introduce a second application login, admin token, or API key.
 Keep the source transport authentication separate from the central user interface.
 
 Use web/assets/shell.js and web/assets/shell.css for the shared application shell on
-the archive gallery and the live server. Keep branding, theme
+the public demo and the live server. Keep branding, theme
 controls and navigation markup in that shared code; do not fork their styles.

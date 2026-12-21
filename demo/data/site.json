@@ -1,0 +1,12 @@
+{
+  "sources": [
+    {"id":"ramp","name":"Ramp trials","url":"http://192.168.50.11:8790","enabled":true,"last_success":"2026-12-01T18:01:00Z"},
+    {"id":"pool","name":"Elite pool trials","url":"http://192.168.50.12:8790","enabled":true,"last_success":"2026-12-01T14:02:00Z"},
+    {"id":"binary","name":"Binary matrix trials","url":"http://192.168.50.13:8790","enabled":true,"last_success":"2026-11-28T09:06:00Z"}
+  ],
+  "catalog": {
+    "fetched_utc":"2026-12-21T10:18:37Z",
+    "head_commit":"951f744437d6e8d931492d50685ae9f2efbaf328",
+    "records":{"sw4":{"naive":64,"zt":33,"overall":31,"ring":"Z[1/2]"}}
+  }
+}

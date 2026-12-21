@@ -1,0 +1,288 @@
+{
+  "protocol_version":1, "experiment_id":"fmm-555-s1",
+  "definitions":[{
+  "protocol_version": 1,
+  "experiment_id": "fmm-555-s1",
+  "version": 1,
+  "title": "5x5x5 · FMM GPU · seed 1",
+  "description": "Public flip-graph search replay. Elapsed times and ranks come from the original run. Calendar times are illustrative. Zero target means no fixed rank target.",
+  "session": {
+    "id": "binary",
+    "title": "Matrix multiplication over F₂",
+    "planned_trials": 6,
+    "group_id": "5x5x5",
+    "group_title": "5x5x5 (F₂)"
+  },
+  "datasets": [
+    {
+      "id": "progress",
+      "mode": "append",
+      "dimensions": [
+        {
+          "id": "time",
+          "type": "time",
+          "domain": "temporal"
+        },
+        {
+          "id": "rank",
+          "label": "Best rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "elapsed",
+          "label": "Elapsed",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        }
+      ]
+    },
+    {
+      "id": "improvements",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "result",
+          "type": "string"
+        },
+        {
+          "id": "elapsed",
+          "label": "Elapsed",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        },
+        {
+          "id": "wait",
+          "label": "Time since previous best",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        },
+        {
+          "id": "drop",
+          "label": "Rank reduction",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        }
+      ]
+    },
+    {
+      "id": "trial-identity",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "tensor",
+          "type": "string"
+        },
+        {
+          "id": "policies",
+          "type": "string"
+        },
+        {
+          "id": "seed",
+          "type": "string"
+        },
+        {
+          "id": "walkers",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "repeat",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        }
+      ]
+    },
+    {
+      "id": "summary",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "policy",
+          "type": "string"
+        },
+        {
+          "id": "start_rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "best_rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "target",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "wall_s",
+          "label": "Wall time",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        }
+      ]
+    }
+  ],
+  "widgets": [
+    {
+      "kind": "kpi",
+      "id": "metric-drop",
+      "title": "Rank reduction",
+      "datasets": [
+        "improvements"
+      ],
+      "field": "drop",
+      "reduce": "sum"
+    },
+    {
+      "kind": "kpi",
+      "id": "metric-wait",
+      "title": "Longest wait for a gain",
+      "datasets": [
+        "improvements"
+      ],
+      "field": "wait",
+      "reduce": "max"
+    },
+    {
+      "kind": "kpi",
+      "id": "metric-elapsed",
+      "title": "Last improvement",
+      "datasets": [
+        "improvements"
+      ],
+      "field": "elapsed",
+      "reduce": "last"
+    },
+    {
+      "id": "rank",
+      "title": "Best rank over time",
+      "kind": "chart",
+      "datasets": [
+        "progress"
+      ],
+      "option": {
+        "xAxis": {
+          "type": "time"
+        },
+        "yAxis": {
+          "type": "value",
+          "scale": true,
+          "name": "Rank",
+          "minInterval": 1
+        },
+        "series": [
+          {
+            "name": "Best rank",
+            "type": "line",
+            "showSymbol": false,
+            "encode": {
+              "x": "time",
+              "y": "rank"
+            },
+            "step": "end"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wait",
+      "kind": "chart",
+      "title": "Time to each new best",
+      "datasets": [
+        "improvements"
+      ],
+      "option": {
+        "xAxis": {
+          "type": "category",
+          "name": "Rank"
+        },
+        "yAxis": {
+          "type": "value",
+          "name": "Seconds"
+        },
+        "series": [
+          {
+            "name": "Wait time",
+            "type": "bar",
+            "encode": {
+              "x": "result",
+              "y": "wait"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "table",
+      "id": "history",
+      "title": "Improvements",
+      "datasets": [
+        "improvements"
+      ]
+    }
+  ],
+  "layout": [
+    {
+      "title": "Overview",
+      "panels": [
+        {
+          "title": "Run totals",
+          "columns": 3,
+          "widgets": [
+            "metric-drop",
+            "metric-wait",
+            "metric-elapsed"
+          ]
+        },
+        {
+          "title": "Search trajectory",
+          "columns": 2,
+          "widgets": [
+            "rank",
+            "wait"
+          ]
+        },
+        {
+          "title": "Rank history",
+          "columns": 1,
+          "widgets": [
+            "history"
+          ]
+        }
+      ]
+    }
+  ]
+}],
+  "measurements":[
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m000","observed_at":"2026-11-28T09:00:00.000Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:00:00.000Z","rank":125,"elapsed":0}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m001","observed_at":"2026-11-28T09:00:00.856Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:00:00.856Z","rank":122,"elapsed":0.856}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m002","observed_at":"2026-11-28T09:00:01.700Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:00:01.700Z","rank":119,"elapsed":1.7}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m003","observed_at":"2026-11-28T09:00:04.245Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:00:04.245Z","rank":118,"elapsed":4.245}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m004","observed_at":"2026-11-28T09:00:05.096Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:00:05.096Z","rank":117,"elapsed":5.096}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m005","observed_at":"2026-11-28T09:00:11.072Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:00:11.072Z","rank":116,"elapsed":11.072}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m006","observed_at":"2026-11-28T09:00:13.645Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:00:13.645Z","rank":115,"elapsed":13.645}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m007","observed_at":"2026-11-28T09:00:16.217Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:00:16.217Z","rank":114,"elapsed":16.217}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m008","observed_at":"2026-11-28T09:00:20.525Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:00:20.525Z","rank":113,"elapsed":20.525}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m009","observed_at":"2026-11-28T09:00:26.550Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:00:26.550Z","rank":112,"elapsed":26.55}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m010","observed_at":"2026-11-28T09:00:42.947Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:00:42.947Z","rank":111,"elapsed":42.947}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m011","observed_at":"2026-11-28T09:00:47.268Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:00:47.268Z","rank":110,"elapsed":47.268}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m012","observed_at":"2026-11-28T09:01:27.134Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:01:27.134Z","rank":109,"elapsed":87.134}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m013","observed_at":"2026-11-28T09:02:31.487Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:02:31.487Z","rank":108,"elapsed":151.487}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m014","observed_at":"2026-11-28T09:02:46.283Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T09:02:46.283Z","rank":107,"elapsed":166.283}]}},
+    {"protocol_version":1,"experiment_id":"fmm-555-s1","definition_version":1,"measurement_id":"m015","observed_at":"2026-11-28T09:05:00.538Z","status":"completed","datasets":{"progress":[{"time":"2026-11-28T09:05:00.538Z","rank":107,"elapsed":300.538}],"improvements":[{"result":"122","elapsed":0.856,"wait":0.856,"drop":3},{"result":"119","elapsed":1.7,"wait":0.844,"drop":3},{"result":"118","elapsed":4.245,"wait":2.545,"drop":1},{"result":"117","elapsed":5.096,"wait":0.851,"drop":1},{"result":"116","elapsed":11.072,"wait":5.976,"drop":1},{"result":"115","elapsed":13.645,"wait":2.573,"drop":1},{"result":"114","elapsed":16.217,"wait":2.572,"drop":1},{"result":"113","elapsed":20.525,"wait":4.308,"drop":1},{"result":"112","elapsed":26.55,"wait":6.025,"drop":1},{"result":"111","elapsed":42.947,"wait":16.397,"drop":1},{"result":"110","elapsed":47.268,"wait":4.321,"drop":1},{"result":"109","elapsed":87.134,"wait":39.866,"drop":1},{"result":"108","elapsed":151.487,"wait":64.353,"drop":1},{"result":"107","elapsed":166.283,"wait":14.796,"drop":1}],"trial-identity":[{"tensor":"5x5x5","policies":"FMM GPU","seed":"1","walkers":4096,"repeat":0}],"summary":[{"policy":"FMM GPU","start_rank":125,"best_rank":107,"target":0,"wall_s":300.538}]}}
+  ]
+}

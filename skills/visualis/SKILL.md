@@ -158,11 +158,10 @@ target/debug/visualis-protocol "$sandbox/archive.json"
 node tests/renderer/check-renderer.mjs
 ```
 
-For a private preview copy web/gallery, web/assets, web/renderer and web/vendor
-into a temporary site preserving paths. Put the synthetic archive at
-examples/test/archive.json there. Run `bash scripts/catalog.sh "$site/examples"`
-with site set to that temporary root. Serve only that directory on loopback.
-Open /web/gallery/ in Light, Dark and Coffee at desktop and phone widths.
+For a private preview run `bash scripts/demo.sh "$site"` with site set to a fresh
+temporary directory. Use jq to replace the archives array in its demo.json with
+the synthetic archive in a one-element array. Serve only that directory on
+loopback. Open the root in Light, Dark and Coffee at desktop and phone widths.
 Inspect real values against the fixture, including gaps, precise strings,
 tooltips, zoom, labels and table scrolling.
 

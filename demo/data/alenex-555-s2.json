@@ -1,0 +1,286 @@
+{
+  "protocol_version":1, "experiment_id":"alenex-555-s2",
+  "definitions":[{
+  "protocol_version": 1,
+  "experiment_id": "alenex-555-s2",
+  "version": 1,
+  "title": "5x5x5 · ALENEX · seed 2",
+  "description": "Public flip-graph search replay. Elapsed times and ranks come from the original run. Calendar times are illustrative. Zero target means no fixed rank target.",
+  "session": {
+    "id": "binary",
+    "title": "Matrix multiplication over F₂",
+    "planned_trials": 6,
+    "group_id": "5x5x5",
+    "group_title": "5x5x5 (F₂)"
+  },
+  "datasets": [
+    {
+      "id": "progress",
+      "mode": "append",
+      "dimensions": [
+        {
+          "id": "time",
+          "type": "time",
+          "domain": "temporal"
+        },
+        {
+          "id": "rank",
+          "label": "Best rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "elapsed",
+          "label": "Elapsed",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        }
+      ]
+    },
+    {
+      "id": "improvements",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "result",
+          "type": "string"
+        },
+        {
+          "id": "elapsed",
+          "label": "Elapsed",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        },
+        {
+          "id": "wait",
+          "label": "Time since previous best",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        },
+        {
+          "id": "drop",
+          "label": "Rank reduction",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        }
+      ]
+    },
+    {
+      "id": "trial-identity",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "tensor",
+          "type": "string"
+        },
+        {
+          "id": "policies",
+          "type": "string"
+        },
+        {
+          "id": "seed",
+          "type": "string"
+        },
+        {
+          "id": "walkers",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "repeat",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        }
+      ]
+    },
+    {
+      "id": "summary",
+      "mode": "snapshot",
+      "dimensions": [
+        {
+          "id": "policy",
+          "type": "string"
+        },
+        {
+          "id": "start_rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "best_rank",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "target",
+          "type": "integer",
+          "domain": "discrete",
+          "quantization": 1
+        },
+        {
+          "id": "wall_s",
+          "label": "Wall time",
+          "type": "number",
+          "precision": 3,
+          "unit": "s"
+        }
+      ]
+    }
+  ],
+  "widgets": [
+    {
+      "kind": "kpi",
+      "id": "metric-drop",
+      "title": "Rank reduction",
+      "datasets": [
+        "improvements"
+      ],
+      "field": "drop",
+      "reduce": "sum"
+    },
+    {
+      "kind": "kpi",
+      "id": "metric-wait",
+      "title": "Longest wait for a gain",
+      "datasets": [
+        "improvements"
+      ],
+      "field": "wait",
+      "reduce": "max"
+    },
+    {
+      "kind": "kpi",
+      "id": "metric-elapsed",
+      "title": "Last improvement",
+      "datasets": [
+        "improvements"
+      ],
+      "field": "elapsed",
+      "reduce": "last"
+    },
+    {
+      "id": "rank",
+      "title": "Best rank over time",
+      "kind": "chart",
+      "datasets": [
+        "progress"
+      ],
+      "option": {
+        "xAxis": {
+          "type": "time"
+        },
+        "yAxis": {
+          "type": "value",
+          "scale": true,
+          "name": "Rank",
+          "minInterval": 1
+        },
+        "series": [
+          {
+            "name": "Best rank",
+            "type": "line",
+            "showSymbol": false,
+            "encode": {
+              "x": "time",
+              "y": "rank"
+            },
+            "step": "end"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wait",
+      "kind": "chart",
+      "title": "Time to each new best",
+      "datasets": [
+        "improvements"
+      ],
+      "option": {
+        "xAxis": {
+          "type": "category",
+          "name": "Rank"
+        },
+        "yAxis": {
+          "type": "value",
+          "name": "Seconds"
+        },
+        "series": [
+          {
+            "name": "Wait time",
+            "type": "bar",
+            "encode": {
+              "x": "result",
+              "y": "wait"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "table",
+      "id": "history",
+      "title": "Improvements",
+      "datasets": [
+        "improvements"
+      ]
+    }
+  ],
+  "layout": [
+    {
+      "title": "Overview",
+      "panels": [
+        {
+          "title": "Run totals",
+          "columns": 3,
+          "widgets": [
+            "metric-drop",
+            "metric-wait",
+            "metric-elapsed"
+          ]
+        },
+        {
+          "title": "Search trajectory",
+          "columns": 2,
+          "widgets": [
+            "rank",
+            "wait"
+          ]
+        },
+        {
+          "title": "Rank history",
+          "columns": 1,
+          "widgets": [
+            "history"
+          ]
+        }
+      ]
+    }
+  ]
+}],
+  "measurements":[
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m000","observed_at":"2026-11-28T06:00:00.000Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T06:00:00.000Z","rank":125,"elapsed":0}]}},
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m001","observed_at":"2026-11-28T06:00:07.540Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T06:00:07.540Z","rank":122,"elapsed":7.54}]}},
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m002","observed_at":"2026-11-28T06:00:15.160Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T06:00:15.160Z","rank":120,"elapsed":15.16}]}},
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m003","observed_at":"2026-11-28T06:00:22.760Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T06:00:22.760Z","rank":118,"elapsed":22.76}]}},
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m004","observed_at":"2026-11-28T06:00:30.440Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T06:00:30.440Z","rank":116,"elapsed":30.44}]}},
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m005","observed_at":"2026-11-28T06:00:38.150Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T06:00:38.150Z","rank":115,"elapsed":38.15}]}},
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m006","observed_at":"2026-11-28T06:00:45.830Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T06:00:45.830Z","rank":114,"elapsed":45.83}]}},
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m007","observed_at":"2026-11-28T06:00:53.530Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T06:00:53.530Z","rank":113,"elapsed":53.53}]}},
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m008","observed_at":"2026-11-28T06:01:24.930Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T06:01:24.930Z","rank":112,"elapsed":84.93}]}},
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m009","observed_at":"2026-11-28T06:01:32.780Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T06:01:32.780Z","rank":111,"elapsed":92.78}]}},
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m010","observed_at":"2026-11-28T06:02:37.770Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T06:02:37.770Z","rank":110,"elapsed":157.77}]}},
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m011","observed_at":"2026-11-28T06:03:54.660Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T06:03:54.660Z","rank":109,"elapsed":234.66}]}},
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m012","observed_at":"2026-11-28T06:04:30.090Z","status":"running","datasets":{"progress":[{"time":"2026-11-28T06:04:30.090Z","rank":108,"elapsed":270.09}]}},
+    {"protocol_version":1,"experiment_id":"alenex-555-s2","definition_version":1,"measurement_id":"m013","observed_at":"2026-11-28T06:05:00.200Z","status":"completed","datasets":{"progress":[{"time":"2026-11-28T06:05:00.200Z","rank":108,"elapsed":300.2}],"improvements":[{"result":"122","elapsed":7.54,"wait":7.54,"drop":3},{"result":"120","elapsed":15.16,"wait":7.62,"drop":2},{"result":"118","elapsed":22.76,"wait":7.6,"drop":2},{"result":"116","elapsed":30.44,"wait":7.68,"drop":2},{"result":"115","elapsed":38.15,"wait":7.71,"drop":1},{"result":"114","elapsed":45.83,"wait":7.68,"drop":1},{"result":"113","elapsed":53.53,"wait":7.7,"drop":1},{"result":"112","elapsed":84.93,"wait":31.4,"drop":1},{"result":"111","elapsed":92.78,"wait":7.85,"drop":1},{"result":"110","elapsed":157.77,"wait":64.99,"drop":1},{"result":"109","elapsed":234.66,"wait":76.89,"drop":1},{"result":"108","elapsed":270.09,"wait":35.43,"drop":1}],"trial-identity":[{"tensor":"5x5x5","policies":"ALENEX","seed":"2","walkers":4096,"repeat":1}],"summary":[{"policy":"ALENEX","start_rank":125,"best_rank":108,"target":0,"wall_s":300.2}]}}
+  ]
+}
