@@ -1,0 +1,27 @@
+schema: 3
+id: visualis
+name: Visualis
+image:
+  repository: ghcr.io/hipotures/visualis
+runtime:
+  telemetry: homestack
+  ports:
+    - name: http
+      port: 8080
+      protocol: tcp
+  healthcheck:
+    type: http
+    port: http
+    path: /health/ready
+    expected_status: 200
+    heartbeat_seconds: 60
+persistence:
+  mount: /home/app
+  size: 2G
+  directories:
+    - data
+exposure:
+  pangolin:
+    port: http
+    name: Visualis
+    subdomain: visualis

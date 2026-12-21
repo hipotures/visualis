@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+// Load the browser ES module without requiring a Node package or build step.
+const source=await readFile(new URL('../../web/renderer/renderer.js',import.meta.url),'utf8');
+const {chartPresentation,archiveModel,display,formatTime,renderTable}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {table as renderTable};\n').toString('base64'));
+const option={xAxis:{type:'time'},yAxis:[{type:'value',min:0,max:100},{type:'value',position:'right',minInterval:1}],series:[{type:'line',step:'end'}]};
+const mobile=chartPresentation(310,250,option,690000);
+const closure=chartPresentation(310,250,{yAxis:{type:'value',scale:true}},0,{y:[4.999933899]});
+assert.equal(closure.yAxis[0].axisLabel.formatter(4.999933899),'4.99993');
+assert.ok(Math.abs(closure.yAxis[0].minInterval-0.00001)<1e-20);
+const tiny=chartPresentation(310,250,{yAxis:{type:'value',scale:true}},0,{y:[4.2e-10]});
+assert.equal(tiny.yAxis[0].axisLabel.formatter(4.2e-10),'4.2e-10');
+assert.equal(mobile.xAxis[0].axisLabel.hideOverlap,true);
+assert.equal(mobile.xAxis[0].splitNumber,2);
+assert.equal(mobile.xAxis[0].axisLabel.formatter(Date.UTC(2026,11,11,12,5)),'12:05');
+const warsaw=chartPresentation(310,250,option,690000,{},undefined,'Europe/Warsaw').xAxis[0].axisLabel.formatter;
+assert.equal(warsaw(Date.UTC(2026,11,11,12,5)),'13:05');
+assert.equal(warsaw(Date.UTC(2026,6,11,12,5)),'14:05');
+assert.match(formatTime('2026-10-25T00:30:00Z','Europe/Warsaw'),/02:30:00$/);
+assert.match(formatTime('2026-10-25T01:30:00Z','Europe/Warsaw',false,true),/02:30:00 GMT\+1$/);
+assert.match(formatTime('2026-10-25T00:30:00Z','Europe/Warsaw',false,true),/02:30:00 GMT\+2$/);
+assert.equal(mobile.yAxis[0].min,0);
+assert.equal(mobile.yAxis[0].max,100);
+assert.equal(mobile.yAxis[1].position,'right');
+assert.equal(mobile.yAxis[1].minInterval,1);
+assert.equal(mobile.dataZoom[0].disabled,true);
+const shared=chartPresentation(1000,360,option,690000,{}, {
+  bounds:{startValue:1000,endValue:2000}
+});
+assert.equal(shared.dataZoom.length,1);
+assert.equal(shared.xAxis[0].min,1000);
+assert.equal(shared.xAxis[0].max,2000);
+assert.equal(mobile.grid.left,8);
+const desktop=chartPresentation(1000,360,option,690000);
+assert.equal(desktop.xAxis[0].splitNumber,8);
+assert.equal(desktop.dataZoom[0].disabled,false);
+assert.equal(desktop.dataZoom[0].zoomOnMouseWheel,'ctrl');
+assert.equal(option.series[0].step,'end');
+assert.equal(option.xAxis.axisLabel,undefined);
+const heatmap=chartPresentation(310,250,{xAxis:{type:'category'},yAxis:{type:'category'},visualMap:{orient:'horizontal',bottom:0}});
+assert.equal(heatmap.grid.bottom,82);
+assert.equal(heatmap.xAxis[0].axisLabel.interval,'auto');
+const ranking={xAxis:{type:'value'},yAxis:{type:'category',name:'Feature',inverse:true},legend:{show:false}};
+const ranked=(height,count,start)=>chartPresentation(1000,height,ranking,0,{},undefined,'UTC',{count,start});
+const compact=ranked(350,22,0);
+const scrolled=ranked(350,22,18);
+assert.equal(compact.yAxis[0].axisLabel.interval,0);
+assert.equal(compact.yAxis[0].nameLocation,'start');
+assert.equal(compact.dataZoom[0].yAxisIndex,0);
+assert.equal(compact.dataZoom[0].filterMode,'none');
+assert.equal(compact.dataZoom[0].endValue,7);
+assert.equal(scrolled.dataZoom[0].startValue,14);
+assert.equal(scrolled.dataZoom[0].endValue,21);
+assert.equal(ranked(675,22,0).dataZoom[0].endValue,18);
+assert.equal(ranked(350,6,12).dataZoom[0].show,false);
+assert.equal(ranked(350,6,12).dataZoom[0].startValue,0);
+assert.equal(ranked(350,6,12).dataZoom[0].endValue,5);
+console.log('PASS: responsive axis labels, UTC time formatting, preserved bounds, mobile scrolling and heatmap space');
+console.log('PASS: horizontal category windows, expanded row capacity and shorter snapshots');
+
+assert.equal(mobile.grid.outerBoundsMode,'auto');
+assert.equal(mobile.dataZoom[1].type,'slider');
+assert.equal(display('9007199254740993',{precision:0}),'9007199254740993');
+assert.equal(display(1.25e-10,{precision:2,notation:'scientific'}),'1.25e-10');
+assert.equal(display(1.25,{precision:3}),'1.250');
+assert.equal(display(null),'—');
+const json=async path=>JSON.parse(await readFile(new URL('../../'+path,import.meta.url),'utf8'));
+for(const name of ['demo-tensor','demo-cwc','demo-benchmark']){
+  const archive=await json('examples/'+name+'/archive.json');
+  assert.deepEqual(archive.definitions[0],await json('protocol/examples/'+name+'/definition.json'));
+  assert.deepEqual(archive.measurements[0],await json('protocol/examples/'+name+'/measurement.json'));
+  const model=archiveModel(archive);
+  assert.equal(model.definition.experiment_id,name);
+  assert.ok([...model.rows.values()].every(rows=>rows.length));
+}
+const test=await json('examples/demo-tensor/archive.json');
+const first=test.measurements[0];
+test.measurements=[{...first,measurement_id:'a',datasets:{distribution:[]}}, {...first,measurement_id:'Z'}];
+assert.deepEqual(archiveModel(test).rows.get('distribution'),[]);
+test.measurements[0].datasets={};
+const windowed=archiveModel(test,{sinceMs:Date.parse(first.observed_at)+1});
+assert.deepEqual(windowed.rows.get('distribution'), first.datasets.distribution);
+assert.deepEqual(windowed.rows.get('progress'),[]);
+test.measurements.push(test.measurements[0]);
+assert.throws(()=>archiveModel(test),/Duplicate/);
+test.measurements=[
+  {...first,measurement_id:'base'},
+  {...first,measurement_id:'resources',observed_at:'2026-12-16T00:00:00Z',resources:{
+    cpu_pct:75,load_1m:16.5,ram_used_gib:3,ram_pct:5,gpus:{'GPU-example':{util_pct:42,vram_used_mib:1024}}
+  }}
+];
+const withResources=archiveModel(test);
+assert.equal(withResources.definition.layout.at(-1).title,'Host resources');
+assert.equal(withResources.rows.get('visualis_resources_host').at(-1).load_1m,16.5);
+assert.equal(withResources.rows.get('visualis_resources_host')[0].cpu_pct,null);
+assert.equal(withResources.rows.get('visualis_resources_gpu0').at(-1).util_pct,42);
+assert.equal(archiveModel(test,{sinceMs:Date.parse('2026-12-17T00:00:00Z')}).rows.has('visualis_resources_host'),false);
+const fullGpu='GPU-6c849b47-7111-9265-9d42-ff8eddc05a2d', shortGpu='GPU-9d42ff8eddc05a2d';
+test.measurements=[
+  {...first,measurement_id:'inventory',observed_at:'2026-12-16T00:00:00Z',resources:{
+    inventory:{cpu_model:'Fixture CPU',physical_cores:8,logical_cpus:16,ram_total_gib:64,
+      gpus:{[shortGpu]:{model:'Fixture GPU',vram_total_mib:24576}}},
+    gpus:{[fullGpu]:{util_pct:80,vram_used_mib:1024}}
+  }},
+  {...first,measurement_id:'extended',observed_at:'2026-12-16T00:00:30Z',resources:{
+    gpus:{[shortGpu]:{util_pct:90,vram_used_mib:2048,power_w:350,fan_pct:42,gpu_mhz:2775}}
+  }}
+];
+const extended=archiveModel(test);
+assert.deepEqual(extended.rows.get('visualis_resources_gpu0').map(row=>row.power_w),[null,350]);
+assert.equal(extended.rows.has('visualis_resources_gpu1'),false);
+const extendedWindow=archiveModel(test,{sinceMs:Date.parse('2026-12-16T00:00:30Z')});
+assert.equal(extendedWindow.definition.layout.at(-1).panels.at(-1).title,'Fixture GPU · 24 GiB VRAM');
+assert.equal(extendedWindow.rows.get('visualis_resources_gpu0')[0].gpu_mhz,2775);
+console.log('PASS: fixtures match, exact strings, precision, nulls, snapshot order, predecessor window and duplicate rejection');
+
+
+// Exercise the real table view lifecycle without a browser/build dependency.
+class TableNode {
+  constructor(tag){this.tagName=tag;this.children=[];this.listeners={};this.attributes={};this.open=false;this.className='';}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+  createTHead(){const h=new TableNode('thead');this.append(h);return h;}
+  insertRow(){const row=new TableNode('tr');this.append(row);return row;}
+  createTBody(){const body=new TableNode('tbody');this.append(body);return body;}
+  setAttribute(k,v){this.attributes[k]=v;}
+  addEventListener(k,f){this.listeners[k]=f;}
+  removeEventListener(k,f){if(this.listeners[k]===f)delete this.listeners[k];}
+  toggle(open){this.open=open;this.listeners.toggle?.();}
+}
+const prefs=new Map();
+globalThis.document={createElement:tag=>new TableNode(tag),createDocumentFragment:()=>new TableNode('fragment')};
+globalThis.localStorage={getItem:k=>prefs.get(k)??null,setItem:(k,v)=>prefs.set(k,v)};
+const widget={id:'summary',title:'Completed and current trials',datasets:['summary']};
+const columns=[{id:'policy',type:'string'},{id:'start_rank',type:'integer'},{id:'wall_s',type:'number',unit:'s',precision:3}];
+const firstTable=new TableNode('details');
+const tableView=renderTable(firstTable,widget,columns);
+assert.equal(firstTable.open,false);
+const node=firstTable.children[0].children[0];
+assert.match(node.className,/visualis-data-table/);
+const headers=node.children[0].children[0].children;
+assert.equal(headers[1].textContent,'start rank');
+assert.equal(headers[1].className,'visualis-col-num');
+assert.equal(headers[1].attributes.scope,'col');
+assert.equal(headers[2].className,'visualis-col-num');
+assert.equal(headers[0].className,'');
+tableView.update({rows:new Map([['summary',[{policy:'frontier-ml',start_rank:41,wall_s:91.758}]]])});
+firstTable.toggle(true);
+const cells=node.children[1].children[0].children[0].children;
+assert.match(cells[1].className,/visualis-col-num/);
+assert.match(cells[2].className,/visualis-col-num/);
+assert.equal(cells[2].textContent,'91.758');
+tableView.dispose();
+const rankTable=new TableNode('details');
+const rankView=renderTable(rankTable,widget,[{id:'best_rank',type:'integer'}]);
+const rankHeader=rankTable.children[0].children[0].children[0].children[0].children[0];
+assert.equal(rankHeader.textContent,'Rank');
+assert.equal(rankHeader.title,'Lowest verified rank reported so far');
+rankView.dispose();
+const nextTable=new TableNode('details');
+const nextView=renderTable(nextTable,{...widget},columns);
+assert.equal(nextTable.open,true,'same table on another experiment remembers open');
+const unrelated=new TableNode('details');
+const unrelatedView=renderTable(unrelated,{...widget,title:'Other table'},columns);
+assert.equal(unrelated.open,false,'unrelated tables remain independent');
+unrelatedView.dispose();
+nextTable.open=false; // switch before the asynchronous toggle event arrives
+nextView.dispose();
+const third=new TableNode('details');
+const thirdView=renderTable(third,widget,columns);
+assert.equal(third.open,false,'closing a table persists before switching');
+third.toggle(true);thirdView.dispose();
+// A fresh module instance emulates a page reload, retaining only browser storage.
+const fresh=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {table as renderTable};\n// reload').toString('base64'));
+const reloaded=new TableNode('details');
+fresh.renderTable(reloaded,widget,columns).dispose();
+assert.equal(reloaded.open,true,'table preference survives a reload');
+const css=await readFile(new URL('../../web/renderer/renderer.css',import.meta.url),'utf8');
+assert.match(css,/\.visualis-data-table\s*\{width:max-content;table-layout:auto\}/);
+assert.match(css,/\.visualis-data-table \.visualis-col-num\s*\{text-align:right\}/);
+delete globalThis.document;delete globalThis.localStorage;
+console.log('PASS: compact table columns, aligned numeric headers, independent and durable expansion preferences');

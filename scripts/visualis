@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Local experiment telemetry operator CLI.
+set -euo pipefail
+
+bin="$HOME/.local/bin"
+config="$HOME/.config/visualis/source.env"
+share="$HOME/.local/share/visualis"
+skill="$share/skills/visualis/SKILL.md"
+
+setting() {
+    local value
+    value=$(sed -n "s/^$1=//p" "$config") || return 1
+    [[ -n $value && $value != *$'\n'* ]] || return 1
+    printf '%s\n' "$value"
+}
+
+doctor() {
+    local failed=0 spool bind token path
+    check() {
+        local label=$1
+        shift
+        if "$@" >/dev/null 2>&1; then
+            printf 'OK   %s\n' "$label"
+        else
+            printf 'FAIL %s\n' "$label"
+            failed=1
+        fi
+    }
+    check 'Source executable' test -x "$bin/visualis-source"
+    check 'Protocol validator' test -x "$bin/visualis-protocol"
+    check 'Source configuration' test -r "$config"
+    check 'Private configuration permissions' test "$(stat -c %a "$config" 2>/dev/null || true)" = 600
+    if spool=$(setting VISUALIS_SPOOL 2>/dev/null); then
+        check "Writable spool ($spool)" test -d "$spool" -a -w "$spool"
+    else
+        check 'Configured spool' false
+    fi
+    if token=$(setting VISUALIS_SOURCE_TOKEN 2>/dev/null); then
+        check 'Source token' test "${#token}" -ge 32 -a "${#token}" -le 256
+    else
+        check 'Source token' false
+    fi
+    unset token
+    check 'Systemd user manager' systemctl --user show-environment
+    check 'Source enabled' systemctl --user is-enabled --quiet visualis-source.service
+    check 'Source running' systemctl --user is-active --quiet visualis-source.service
+    if bind=$(setting VISUALIS_SOURCE_BIND 2>/dev/null); then
+        case "$bind" in
+            0.0.0.0:*) bind="127.0.0.1:${bind##*:}" ;;
+            '[::]:'*) bind="[::1]:${bind##*:}" ;;
+        esac
+        check "Source HTTP health (http://$bind)" curl --noproxy '*' --fail --silent --max-time 3 "http://$bind/health"
+    else
+        check 'Configured source listener' false
+    fi
+    check 'Bundled skill' test -r "$skill"
+    for path in .agents .claude .gemini/config; do
+        check "Skill (~/$path)" cmp -s "$skill" "$HOME/$path/skills/visualis/SKILL.md"
+    done
+    if [[ $(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true) != yes ]]; then
+        printf 'INFO User lingering is disabled or unavailable.\n'
+    fi
+    return "$failed"
+}
+
+case "${1:---help}" in
+    --skill|skill) cat "$skill" ;;
+    doctor) doctor ;;
+    spool) setting VISUALIS_SPOOL ;;
+    status) shift; exec "$bin/visualis-protocol" --spool-status "$(setting VISUALIS_SPOOL)" "$@" ;;
+    validate) shift; exec "$bin/visualis-protocol" "$@" ;;
+    --help|-h|help)
+        cat <<'HELP'
+Usage: visualis COMMAND
+
+  doctor          Check the local installation and source health
+  --skill         Print the producer skill
+  spool           Print the configured producer spool path
+  status [EXPERIMENT] [--max-age SECONDS]
+                  Inspect pending files, identity, validity and age
+  validate [--check-layout] FILES
+                  Validate an archive or a definition and measurements;
+                  require spool paths with --check-layout
+HELP
+        ;;
+    *) printf 'Unknown command: %s\n' "$1" >&2; exit 2 ;;
+esac

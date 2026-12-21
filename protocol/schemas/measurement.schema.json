@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hipotures.github.io/visualis/protocol/schemas/measurement.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocol_version",
+    "experiment_id",
+    "measurement_id",
+    "definition_version",
+    "observed_at",
+    "datasets"
+  ],
+  "properties": {
+    "protocol_version": {
+      "const": 1
+    },
+    "experiment_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,80}$"
+    },
+    "measurement_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,80}$"
+    },
+    "definition_version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 99999999
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "status": {
+      "enum": [
+        "running",
+        "completed",
+        "failed",
+        "interrupted"
+      ]
+    },
+    "datasets": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{1,80}$"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "number",
+              "string",
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sampled_at",
+        "gpus"
+      ],
+      "properties": {
+        "sampled_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$"
+        },
+        "cpu_pct": {
+          "$ref": "#/$defs/percent"
+        },
+        "load_1m": {
+          "$ref": "#/$defs/nonnegative"
+        },
+        "ram_pct": {
+          "$ref": "#/$defs/percent"
+        },
+        "ram_used_gib": {
+          "$ref": "#/$defs/nonnegative"
+        },
+        "gpus": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^GPU-[A-Za-z0-9_-]*$",
+            "maxLength": 80
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "util_pct",
+              "vram_used_mib"
+            ],
+            "properties": {
+              "util_pct": {
+                "$ref": "#/$defs/percent"
+              },
+              "vram_used_mib": {
+                "$ref": "#/$defs/nonnegative"
+              },
+              "temp_c": {
+                "$ref": "#/$defs/nonnegative"
+              },
+              "power_w": {
+                "$ref": "#/$defs/nonnegative"
+              },
+              "power_limit_w": {
+                "$ref": "#/$defs/nonnegative"
+              },
+              "gpu_mhz": {
+                "$ref": "#/$defs/nonnegative"
+              },
+              "memory_mhz": {
+                "$ref": "#/$defs/nonnegative"
+              },
+              "fan_pct": {
+                "$ref": "#/$defs/percent"
+              },
+              "pcie_gen": {
+                "$ref": "#/$defs/nonnegative"
+              },
+              "pcie_width": {
+                "$ref": "#/$defs/nonnegative"
+              },
+              "pcie_rx_mb_s": {
+                "$ref": "#/$defs/nonnegative"
+              },
+              "pcie_tx_mb_s": {
+                "$ref": "#/$defs/nonnegative"
+              }
+            }
+          }
+        },
+        "inventory": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cpu_model",
+            "physical_cores",
+            "logical_cpus",
+            "ram_total_gib",
+            "gpus"
+          ],
+          "properties": {
+            "cpu_model": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "physical_cores": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "logical_cpus": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "ram_total_gib": {
+              "$ref": "#/$defs/nonnegative"
+            },
+            "gpus": {
+              "type": "object",
+              "maxProperties": 64,
+              "propertyNames": {
+                "pattern": "^GPU-[A-Za-z0-9_-]*$",
+                "maxLength": 80
+              },
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "model",
+                  "vram_total_mib"
+                ],
+                "properties": {
+                  "model": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "vram_total_mib": {
+                    "$ref": "#/$defs/nonnegative"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "percent": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100
+    },
+    "nonnegative": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    }
+  }
+}

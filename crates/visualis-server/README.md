@@ -1,0 +1,99 @@
+# visualis-server
+
+Central Rust application using the Laravel Rust 0.2 application bootstrap,
+Axum 0.8 API routes, Tokio, SQLx SQLite WAL and the same browser renderer as
+the static gallery. Build with cargo build --release -p visualis-server.
+Configure VISUALIS_DATA_DIR, VISUALIS_BIND,
+VISUALIS_POLL_SECONDS (default 5), HOMESTACK_HEARTBEAT_SECONDS (default 60).
+The data directory is private and stores source settings, credentials,
+definitions and measurements. SQLite WAL uses synchronous FULL before ACK.
+Do not place its database on a network filesystem. Back up using SQLite's
+backup mechanism rather than copying a live database.
+
+The browser manages source registration, editing, disable/enable and removal; removing
+a source preserves history. The central server has no application login or
+API access key. Restrict its listener to the trusted LAN and use authenticated
+Pangolin for Internet access. Never expose the HTTP port directly to the Internet.
+No source credentials are sent back to the browser. Downloading an archive
+is explicit; never publish without review.
+
+For a local test start `target/release/visualis-server` and open http://127.0.0.1:8080/.
+Register the source origin and its separate transport bearer token.
+Use a trusted private network or TLS termination, and protect the data
+directory and backups like credentials. Source URLs must be HTTP(S) origins.
+Changing an origin requires supplying a new token. Up to 64 sources are
+supported. Rejected files and failed connections appear in the source
+summary. Use the source and collector logs for individual file diagnostics.
+
+The viewer polls every five seconds while visible and checks again when the tab
+becomes visible. The collector defaults to five seconds unless VISUALIS_POLL_SECONDS
+is explicitly configured. The experiment list sorts by first observed timestamp,
+not the latest update. Follow new (enabled by default, stored in the browser)
+selects newly discovered running experiments while the dashboard is open;
+turn it off to inspect archives without automatic selection. First observation
+is the earliest recorded producer timestamp, not a reconstructed process start.
+The dashboard uses a compact freshness indicator and elapsed timer with an optional reported-trial-budget meter. Exact first/last observation timestamps remain in the archive and in the sample-count tooltip. ATS publishes approximately every 30 seconds; data is fresh through 60 seconds, delayed after 60 and stale after 120. Stale data is not a process failure. Terminal experiments do not accumulate freshness alerts; unknown producer cadences receive a neutral age indicator. The meter uses reported trial wall time and appears only for single-policy trials with a known budget. Follow is an accessible pressed icon button. The global time-window selector is in the live topbar and persists in browser storage. Archive downloads are available per experiment in the archive action column. The experiment selector uses compact titles and status symbols with theme colors (native option color support varies by browser). The selected experiment description and any shortened original title are available beneath the controls in a collapsible disclosure, closed by default with a remembered preference. Archive rows stay compact; full descriptions are searchable and available on hover or in the dashboard. The Tensor column uses explicit identity metadata or a legacy named case, never rank-based inference. Dashboard actions use accessible icon buttons. Displayed timestamps use the configured time zone without a repeated offset; archive and dashboard timestamp tooltips retain the offset to disambiguate daylight-saving transitions. Legacy archived definitions remain immutable; search includes descriptions and original titles. Data tables use content-sized columns, aligned numeric headers and horizontal scrolling when necessary. Each logical table remembers its expanded/collapsed state in browser storage across experiment changes, refreshes and reloads. Unrelated tables retain independent preferences.
+For other producers, the existing 90-second selector warning remains; recent sample ages are neutral when cadence is unknown. When a running report becomes stale (after 120 seconds for ATS or 90 seconds for other producers), the elapsed timer freezes at the last observation or reported trial duration, and the header displays "No recent data" rather than an ever-increasing age. Exact age remains available in the tooltip. A new measurement resumes the live timer. A freshness warning does not fabricate a terminal status or prove process liveness. Each build publishes a fingerprint of its embedded UI assets.
+When the experiments endpoint reports a different fingerprint, the viewer
+reloads automatically and restores the experiment and window. Reload waits
+while the source editor is open. Pages loaded before this mechanism was
+introduced need one initial navigation to receive it.
+
+Sessions are optional producer-supplied, immutable metadata. The Sessions
+page groups received experiments; Experiments retains every old and new
+dashboard, leaving session blank when absent. ATS rank snapshots appear
+in the archive and in an algorithm-by-tensor comparison for each group.
+The comparison lists separate observed trials rather than hiding repeats
+or combining unlike starts. ATS plan-progress snapshots supply a frozen total
+and each dashboard's allocated slot range. An optional session-level
+`planned_trials` count fixes the progress denominator even when the producer
+launches trials individually. The completed count merges unique completed
+ranges across each registered plan and counts completed unplanned experiments.
+Without a declared session total, the existing registered-plan or observed-trial
+counter is used. Unregistered
+slots count toward the denominator, but are not fabricated as dashboard rows.
+Legacy unplanned dashboards remain separate. The dashboard time meter shows
+minimum-budget progress until the minimum, then reported stagnation progress
+for adaptive/plateau trials, with the controller reason and optional ML
+probability. A full minimum meter is not a prediction of campaign completion. Refresh catalog makes a manual credential-free request to
+the fixed public RaD catalog endpoint; a failure retains the previous
+in-page snapshot. Historical reference ranks come only from the producer's
+pinned catalog snapshot; missing historical ranks remain unknown.
+Rank labels distinguish matching, exceeding or beating the pinned ZT rank,
+not merely reducing the initial rank. Green indicates a rank below the
+pinned ZT reference, not confirmation of publication or a new live record.
+The dashboard header uses the short label Rank for the latest reported lowest verified rank alongside
+start, target and pinned catalog ranks; no best rank is fabricated before
+an observation. The rank header is omitted for unrelated or incomparable trials. Session and group identity, experiment name and structured key settings are displayed separately. Session cells show compact signed differences to the pinned ZT rank, with full explanations in accessible button labels and tooltips; long comparison labels do not determine column width. Tensor columns use theme-aware alternating backgrounds and vertical separators across headers, reference rows, and results; numeric values and result links align to the right. The desktop rank overview distributes six metrics across the available width, with run status and progress alongside the experiment title; narrow screens retain the compact stacked layout. Archive rows separate verified result, target and signed reference delta. The current ATS adapter compares only against the pinned ZT rank, not an overall record from another ring. Missing references are unknown.
+
+The Sessions page has an Export summary action. GET /api/v1/session-exports/{id}
+returns one JSON document from a consistent database read snapshot, including
+session membership, statuses, first/last observations, dataset definitions,
+all append batches (e.g. rank trajectories), and the latest snapshot per
+dataset (e.g. identity, pinned references, results and model diagnostics).
+The export excludes host resource series, earlier replacement snapshots,
+local witness files and unpublished/unregistered jobs. It covers received
+telemetry only, and is suitable for analysis rather than independent proof
+verification. It works for existing session-aware archives. A single export
+at a time is limited to 1000 registered experiments, 64 MiB input and 16 MiB
+output; an oversized request fails explicitly rather than silently truncating
+data. For raw per-experiment history use the existing archive download.
+
+The six-hour window follows
+the latest observation. The SQLite arrival cursor includes out-of-order
+deliveries. The live viewer keeps append events and the latest snapshot per
+dataset. Older snapshot versions remain in the full archive.
+A window accepts 10,000 event measurements plus snapshot owners
+within a 16 MiB response. Four windows and four collector pages may be in
+flight. Choose a narrower interval for dense measurements. Download archive
+uses a separate streaming endpoint even when the window is too large.
+One export at a time holds a consistent read transaction for up to ten
+minutes. Provide WAL growth headroom while exporting. Browser downloads use
+a Blob. For very large exports use an HTTP client on the trusted network that writes
+to a temporary file and checks successful completion before renaming it.
+
+On first startup with an older database, a transaction rebuilds the
+measurement table with stable arrival IDs, counts and snapshot indexes.
+Back up beforehand and allow temporary space for a second copy and WAL.
+Runtime settings come from the service environment. The database persists
+source settings and history. Reusing the same mounted home keeps both.

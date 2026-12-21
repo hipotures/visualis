@@ -1,0 +1,18 @@
+/* Shared layout adjustments. The Mechanics owns branding and controls. */
+:root:root{--tm-content-narrow:2240px}
+html,body{margin:0}
+body{overflow-x:clip;background:var(--tm-canvas);color:var(--tm-text)}
+.visualis-shell-spacer{flex:1}
+.visualis-nav-count{margin-left:auto;font:var(--tm-text-xs)/1 var(--tm-font-mono);color:var(--tm-text-2)}
+.visualis-settings-rail{align-self:stretch;justify-content:flex-start;margin-top:auto}
+.visualis-settings-top{display:none}
+@media(max-width:899px){
+  .visualis-settings-rail{display:none}
+  .visualis-settings-top{display:inline-flex}
+}
+@media(max-width:760px){.hide-sm{display:none}}
+@media(max-width:560px){.brand-text{display:none}}
+
+/* The live time window is a workspace preference, beside theme settings. */
+body[data-shell="live"] .visualis-global-range {width:auto;flex:none;min-width:3.75rem;max-width:5rem}
+@media(max-width:560px){body[data-shell="live"] .tm-topbar {gap:.35rem;padding-inline:.35rem}body[data-shell="live"] .visualis-shell-spacer {min-width:0}body[data-shell="live"] .visualis-global-range {min-width:3.4rem;max-width:4.25rem;padding-inline-start:.35rem}}

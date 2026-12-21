@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = ["crates/visualis-protocol", "crates/visualis-source", "crates/visualis-server"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "CC0-1.0"
+
+[workspace.dependencies]
+anyhow = "1"
+axum = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time", "net", "sync"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,106 @@
+name: HomeStack image
+on:
+  push:
+    tags: ['v*.*.*']
+    branches: [main]
+    paths: ['deploy/homestack/release-version.txt']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-release
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/runtime-check.yml
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      image: ${{ steps.tag.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select a single immutable version
+        id: tag
+        run: |
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            version=dev-$GITHUB_SHA
+          elif [[ $GITHUB_REF == refs/heads/main ]]; then
+            version=$(cat deploy/homestack/release-version.txt)
+            [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+            git ls-remote --exit-code --tags origin "refs/tags/v$version" && { echo "Release tag already exists" >&2; exit 1; }
+            [[ $? == 2 ]]
+          else
+            [[ $GITHUB_REF_NAME =~ ^v((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]]
+            version=${BASH_REMATCH[1]}
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/hipotures/visualis:$version" >> "$GITHUB_OUTPUT"
+      - name: Build and verify the release candidate with an isolated source
+        env:
+          IMAGE: ${{ steps.tag.outputs.image }}
+          VERSION: ${{ steps.tag.outputs.version }}
+          OCI: docker
+        run: |
+          build=(docker buildx build --platform linux/amd64 --load --provenance=false --sbom=false -f deploy/homestack/Containerfile)
+          "${build[@]}" --target fixture -t visualis-fixture .
+          "${build[@]}" -t "$IMAGE" \
+            --label org.opencontainers.image.title=visualis \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.version="$VERSION" .
+          deploy/homestack/verify-image.sh "$IMAGE" visualis-fixture
+          docker save -o candidate.tar "$IMAGE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-image
+          path: candidate.tar
+          retention-days: 1
+
+  publish:
+    needs: [checks, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ${{ needs.image.outputs.image }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-image
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish only a missing tag
+        run: |
+          docker load -i candidate.tar
+          if docker manifest inspect "$IMAGE" >/dev/null 2>error; then
+            echo "Refusing to overwrite $IMAGE" >&2
+            exit 1
+          fi
+          grep -Eqi 'manifest unknown|no such manifest' error || { cat error >&2; exit 1; }
+          docker push "$IMAGE"
+      - name: Verify the single manifest and anonymous pull
+        run: |
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          docker manifest inspect "$IMAGE" | jq -e '.schemaVersion==2 and .config and .layers and (has("manifests")|not)'
+          docker pull --platform linux/amd64 "$IMAGE"
+      - name: Record the verified release tag
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.image.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          tag_sha=$(gh api --method POST "repos/$GITHUB_REPOSITORY/git/tags" \
+            -f tag="$tag" -f message="Visualis image release $VERSION" \
+            -f object="$GITHUB_SHA" -f type=commit --jq .sha)
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$tag" -f sha="$tag_sha"

@@ -1,0 +1,29 @@
+name: Source installer checks
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/install.sh'
+      - 'scripts/visualis'
+      - 'Makefile'
+      - 'skills/visualis/**'
+      - 'protocol/**'
+      - 'tests/installer/check-source-installer.sh'
+      - '.github/workflows/source-installer.yml'
+  pull_request:
+    paths:
+      - 'scripts/install.sh'
+      - 'scripts/visualis'
+      - 'Makefile'
+      - 'skills/visualis/**'
+      - 'protocol/**'
+      - 'tests/installer/check-source-installer.sh'
+      - '.github/workflows/source-installer.yml'
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tests/installer/check-source-installer.sh

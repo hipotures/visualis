@@ -1,0 +1,6 @@
+_site/
+.DS_Store
+/target/
+/work/
+/tmp/
+/examples/catalog.json

@@ -1,0 +1,27 @@
+name: Runtime checks
+on:
+  workflow_call:
+  push:
+    branches: [main]
+    paths: ['Cargo.*', 'crates/**', 'protocol/**', 'web/**', 'examples/**', 'tests/**', 'scripts/**', '.github/workflows/runtime-check.yml']
+  pull_request:
+    paths: ['Cargo.*', 'crates/**', 'protocol/**', 'web/**', 'examples/**', 'tests/**', 'scripts/**', '.github/workflows/runtime-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --workspace
+      - run: cargo build --locked --release --workspace
+      - run: bash tests/integration/smoke-telemetry.sh
+      - run: bash tests/integration/check-recovery.sh
+      - run: bash tests/integration/check-history.sh
+      - run: bash scripts/catalog.sh
+      - run: node tests/renderer/check-renderer.mjs
+      - run: node tests/renderer/check-shell.mjs
+      - run: node tests/renderer/check-live-selection.mjs
+      - run: node --input-type=module --check < web/renderer/renderer.js && node --input-type=module --check < web/gallery/gallery.js && node --input-type=module --check < web/live/app.js

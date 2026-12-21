@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="visualis-ui-revision" content="VISUALIS_UI_REVISION">
+<title>Visualis — Live</title>
+<link rel="icon" type="image/svg+xml" sizes="any" href="./assets/favicon.svg">
+<link rel="stylesheet" href="./vendor/the-mechanics/fonts.css">
+<link rel="stylesheet" href="./vendor/the-mechanics/the-mechanics.css">
+<link rel="stylesheet" href="./renderer/renderer.css">
+<link rel="stylesheet" href="./assets/shell.css">
+<style>
+[hidden] {display:none!important}
+.visualis-page-head p {margin:0;max-width:65ch}
+.visualis-controls {display:flex;align-items:end;gap:var(--tm-space-3);flex-wrap:wrap}
+.visualis-controls > * {min-width:0;max-width:100%}
+.visualis-controls .tm-select {width:auto}
+.visualis-controls .tm-field {min-width:0}
+.visualis-dashboard-controls {align-items:center;margin-bottom:var(--tm-space-3);gap:var(--tm-space-2)}
+.visualis-dashboard-controls .visualis-selection {flex:1 1 14rem;max-width:26rem}
+.visualis-dashboard-controls .tm-select.visualis-selection {width:100%}
+.visualis-selection[data-tone="success"],.visualis-selection option[data-tone="success"] {color:var(--tm-success)}
+.visualis-selection[data-tone="success"] {border-color:var(--tm-success)}
+.visualis-selection[data-tone="danger"],.visualis-selection option[data-tone="danger"] {color:var(--tm-danger)}
+.visualis-selection[data-tone="danger"] {border-color:var(--tm-danger)}
+.visualis-selection[data-tone="pending"],.visualis-selection option[data-tone="pending"] {color:var(--tm-warning,var(--tm-text-2))}
+.visualis-selection[data-tone="completed"],.visualis-selection option[data-tone="completed"] {color:var(--tm-text-2)}
+.visualis-description {margin:0 0 var(--tm-space-3);color:var(--tm-text-2);font-size:var(--tm-text-sm);overflow-wrap:anywhere;line-height:1.5;max-width:90ch}
+.visualis-description summary {cursor:pointer;font-weight:500;max-width:max-content;padding-block:var(--tm-space-1)}
+.visualis-description summary:focus-visible {outline:1px solid var(--tm-line-1)}
+.visualis-description p {margin:var(--tm-space-1) 0}
+.visualis-description p:empty {display:none}
+.visualis-dashboard-identity {margin:var(--tm-space-3) 0}
+.visualis-dashboard-identity h2 {margin:0;font:600 var(--tm-text-2xl)/1.3 var(--tm-font-mono);overflow-wrap:anywhere}
+.visualis-dashboard-context {margin:0 0 var(--tm-space-1);color:var(--tm-text-2);font-size:var(--tm-text-sm)}
+.visualis-header-settings {display:flex;align-items:center;gap:var(--tm-space-3);flex-wrap:wrap;margin:0 0 var(--tm-space-2)}
+.visualis-header-field {display:flex;align-items:baseline;gap:var(--tm-space-1);font-size:var(--tm-text-sm)}
+.visualis-header-field strong {font-family:var(--tm-font-mono);font-weight:500}
+.visualis-experiment-description {display:block;max-width:70ch;color:var(--tm-text-2);font-size:var(--tm-text-xs);overflow-wrap:anywhere}
+.visualis-rank-overview {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:center;gap:clamp(.65rem,2vw,2rem);margin:0 0 var(--tm-space-3);padding:var(--tm-space-2) 0;border-block:1px solid var(--tm-line-3)}
+.visualis-rank-overview > div {display:grid;gap:var(--tm-space-1);min-width:0}
+.visualis-rank-overview .tm-meta {white-space:nowrap}
+#rank-comparison {white-space:nowrap}
+.visualis-rank-overview > div + div {border-inline-start:1px solid var(--tm-line-2);padding-inline-start:clamp(.5rem,1.3vw,1.25rem)}
+.visualis-dashboard-top {display:block}
+@media(min-width:1000px){
+  .visualis-dashboard-top {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:var(--tm-space-4)}
+  .visualis-dashboard-top .visualis-dashboard-state {justify-content:flex-end;margin-bottom:0}
+  .visualis-dashboard-top .visualis-elapsed {flex:1 1 12rem;max-width:28rem}
+  .visualis-dashboard-controls .visualis-selection {max-width:42rem}
+  .visualis-header-settings {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--tm-space-3)}
+}
+.visualis-rank-overview .visualis-rank-value {font:500 1.4rem/1.2 var(--tm-font-mono);font-variant-numeric:tabular-nums}
+.visualis-rank-overview #rank-best {font-size:2rem;font-weight:600}
+.visualis-rank-overview [data-tone="record"],.visualis-session-matrix [data-tone="record"],.visualis-experiment-description[data-tone="record"] {color:var(--tm-success);font-weight:600}
+.visualis-rank-overview [data-tone="matched"],.visualis-session-matrix [data-tone="matched"],.visualis-experiment-description[data-tone="matched"] {color:var(--tm-text);font-weight:500}
+.visualis-dashboard-state {display:flex;align-items:center;gap:var(--tm-space-3);flex-wrap:wrap;margin-bottom:var(--tm-space-2);font-size:var(--tm-text-xs)}
+.visualis-freshness {display:inline-flex;align-items:center;gap:.35rem;white-space:nowrap}
+.visualis-freshness .tm-mark {width:.875rem;height:.875rem}
+.visualis-elapsed {display:flex;align-items:center;gap:.4rem;min-width:8rem;flex:0 1 17rem}
+.visualis-elapsed .tm-progress {flex:1;min-width:2rem;width:auto}
+.visualis-elapsed-time {white-space:nowrap;font-family:var(--tm-font-mono)}
+.visualis-plan-line {display:flex;align-items:baseline;gap:var(--tm-space-2);flex-wrap:wrap}
+.visualis-plan-heading {justify-content:flex-start}
+.visualis-plan-count {font:600 var(--tm-text-sm)/1.4 var(--tm-font-mono);white-space:nowrap;font-variant-numeric:tabular-nums}
+#dashboard-plan {padding-inline-end:var(--tm-space-2);border-inline-end:1px solid var(--tm-line-2)}
+#dashboard-budget-note {white-space:normal}
+#dashboard-progress[data-mode="stagnation"] {color:var(--tm-warning)}
+#dashboard-terminal[data-tone="danger"] {color:var(--tm-danger)}
+#dashboard-terminal[data-tone="pending"] {color:var(--tm-warning)}
+.visualis-dashboard-controls .tm-btn-group {flex:none}
+#follow-new[aria-pressed="true"] {background:var(--tm-select-bg);color:var(--tm-text);border-color:var(--tm-select-line)}
+.visualis-dashboard-controls .tm-btn--icon {min-width:2rem}
+.visualis-experiment-actions .tm-btn {vertical-align:middle}
+#dashboard > .visualis-section:first-of-type {margin-block-start:0}
+.visualis-empty {padding:clamp(2rem,6vw,5rem) var(--tm-space-4);text-align:center;display:grid;justify-items:center;gap:var(--tm-space-3)}
+.visualis-empty svg {width:48px;height:48px;color:var(--tm-text-3)}
+.visualis-empty h2 {margin:0;font-size:var(--tm-text-xl)}
+.visualis-empty p {max-width:48ch;color:var(--tm-text-2);margin:0;line-height:1.6}
+.visualis-section-head {display:flex;align-items:center;justify-content:space-between;gap:var(--tm-space-3);flex-wrap:wrap}
+.visualis-section-head h2 {margin:0;font-size:var(--tm-text-lg)}
+.visualis-search {width:min(100%,22rem)}
+.visualis-source-layout {display:grid;grid-template-columns:minmax(0,1fr);gap:var(--tm-space-4);align-items:start}
+.visualis-source-layout:has(#source-editor:not([hidden])) {grid-template-columns:minmax(0,1fr) minmax(17rem,25rem)}
+#source-form {display:grid;gap:var(--tm-space-4)}
+#source-form .tm-input {width:100%}
+#source-form .tm-field__hint {display:block}
+.visualis-source-list {display:grid;gap:var(--tm-space-3)}
+.visualis-source-list article {min-width:0;overflow-wrap:anywhere}
+.visualis-source-list article[data-disabled] {color:var(--tm-text-2)}
+.visualis-source-list .tm-panel__head {display:flex;align-items:center;justify-content:space-between;gap:var(--tm-space-3);flex-wrap:wrap}
+.visualis-source-url {font-family:var(--tm-font-mono);font-size:var(--tm-text-xs);margin-bottom:var(--tm-space-2)}
+.visualis-source-status {color:var(--tm-text-2);margin-bottom:var(--tm-space-3)}
+.visualis-source-status[data-error] {color:var(--tm-danger)}
+.visualis-table {overflow:auto}
+.visualis-table td:first-child {min-width:12rem}
+.visualis-table td {vertical-align:middle}
+.visualis-table td:last-child {text-align:right}
+.visualis-experiment-actions {width:1%;white-space:nowrap;text-align:right}
+.visualis-timestamp,.visualis-tensor-name {white-space:nowrap}
+.visualis-tensor-name {font-family:var(--tm-font-mono)}
+.visualis-session-controls {display:flex;align-items:center;gap:var(--tm-space-3);flex-wrap:wrap;margin-bottom:var(--tm-space-3)}
+.visualis-session-controls select {max-width:100%;width:auto}
+/* Column banding follows tensor columns through the header, references and results. */
+.visualis-session-matrix {overflow:auto;width:max-content;max-width:100%;margin-bottom:var(--tm-space-4)}
+.visualis-session-matrix table {width:max-content;min-width:0}
+.visualis-session-matrix :is(th,td) {white-space:nowrap;vertical-align:top}
+.visualis-session-matrix tr > :nth-child(n+2) {border-inline-start:1px solid var(--tm-line-2);min-width:8rem}
+.visualis-session-matrix tr > :nth-child(even) {background:var(--tm-surface-alt)}
+.visualis-session-matrix tr > :nth-child(odd):not(:first-child) {background:var(--tm-surface)}
+.visualis-session-matrix thead tr > :nth-child(even) {background:color-mix(in srgb,var(--tm-head-2) 85%,var(--tm-text) 15%)}
+.visualis-session-matrix thead tr > :nth-child(odd):not(:first-child) {background:var(--tm-head-2)}
+.visualis-session-matrix :is(th,td):first-child {position:sticky;left:0;background:var(--tm-surface);z-index:2}
+.visualis-session-matrix thead th:first-child {background:var(--tm-head-2);z-index:3}
+.visualis-session-matrix tbody tr:hover > :nth-child(n+2) {background:color-mix(in srgb,var(--tm-hover) 70%,var(--tm-surface) 30%)}
+.visualis-session-matrix tbody tr:hover > :nth-child(even) {background:color-mix(in srgb,var(--tm-hover) 70%,var(--tm-surface-alt) 30%)}
+.visualis-session-matrix .tm-link {display:block;width:max-content;max-width:100%;margin-inline-start:auto;text-align:right}
+.visualis-rank-gain {color:var(--tm-success);font-weight:var(--tm-weight-semibold)}
+.visualis-session-matrix .tm-meta {display:block;text-align:right}
+.visualis-archive-metric {white-space:nowrap;font-variant-numeric:tabular-nums}
+.visualis-archive-metric > span {display:block;font:var(--tm-text-sm)/1.5 var(--tm-font-mono)}
+.visualis-archive-metric [data-tone="record"] {color:var(--tm-success);font-weight:600}
+.visualis-cell-meta {display:flex;justify-content:flex-end;align-items:center;gap:.45rem;font:var(--tm-text-xs)/1.4 var(--tm-font-mono);margin-top:.15rem;color:var(--tm-text-2)}
+.visualis-cell-status[data-tone="success"] {color:var(--tm-success)}
+.visualis-cell-status[data-tone="danger"] {color:var(--tm-danger)}
+.visualis-cell-delta {min-width:2ch;text-align:right}
+.visualis-matrix-legend {margin:0 0 var(--tm-space-3)}
+.visualis-session-block {margin-bottom:var(--tm-space-4)}
+.visualis-session-block h3 {margin:0;padding:var(--tm-space-2) 0}
+.visualis-experiment-id {display:block;font:var(--tm-text-xs)/1.5 var(--tm-font-mono);color:var(--tm-text-2)}
+#message {min-width:0;overflow-wrap:anywhere;color:var(--tm-text-2);font-size:var(--tm-text-xs);margin:0}
+#message[data-error] {color:var(--tm-danger);font-size:var(--tm-text-sm);padding:var(--tm-space-3);background:var(--tm-danger-soft);border:1px solid var(--tm-danger-line);margin-bottom:var(--tm-space-4)}
+#message:empty {display:none}
+@media(max-width:900px) {
+  .visualis-source-layout:has(#source-editor:not([hidden])) {grid-template-columns:minmax(0,1fr)}
+  #source-editor {grid-row:1}
+}
+@media(max-width:620px) {
+  .visualis-dashboard-controls .visualis-selection {flex:1 1 10rem;max-width:none;min-width:0}
+  .visualis-dashboard-controls .tm-btn-group .tm-btn--icon {min-height:2.5rem;min-width:2.5rem}
+  .visualis-rank-overview {grid-template-columns:repeat(5,minmax(0,1fr));gap:.5rem}
+  .visualis-rank-overview .visualis-rank-value {font-size:1.15rem}
+  .visualis-rank-overview #rank-best {font-size:1.65rem}
+  .visualis-rank-overview .tm-meta {font-size:var(--tm-text-2xs)}
+  .visualis-rank-overview > div + div {padding-inline-start:.35rem}
+  #rank-delta {grid-column:1/-1;border:0;padding:0;display:flex;align-items:baseline;gap:.45rem}
+  #rank-delta .visualis-rank-value {font-size:var(--tm-text-sm)}
+  .visualis-dashboard-state {gap:.6rem}
+  .visualis-elapsed {flex:1 1 8rem}
+  .visualis-dashboard-identity {margin:var(--tm-space-2) 0}
+}
+</style>
+<script src="./vendor/echarts.min.js"></script>
+</head>
+<body class="tm-root" data-shell="live" data-root=".">
+<div class="tm-shell" data-sidebar="expanded">
+<header class="tm-topbar" id="topbar"></header>
+<nav class="tm-sidebar" aria-label="Workspace"><div class="tm-sidebar__inner" id="rail"></div></nav>
+<main class="tm-main tm-main--narrow" id="main">
+    <p id="message" role="status" aria-live="polite"></p>
+    <section id="page-dashboard" aria-labelledby="dashboard-title">
+      <h2 class="tm-sr-only" id="dashboard-title">Dashboard</h2>
+      <section id="dashboard-empty" class="tm-panel visualis-empty" hidden>
+        <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M5 5v38h38M10 32l10-11 8 5 13-16" stroke-dasharray="4 3"/><circle cx="20" cy="21" r="2"/><circle cx="28" cy="26" r="2"/><circle cx="41" cy="10" r="2"/></svg>
+        <h2 id="dashboard-empty-title">No experiments yet</h2><p id="dashboard-empty-note"></p><button class="tm-btn tm-btn--primary" id="empty-source" type="button">Connect a source</button>
+      </section>
+      <section id="dashboard-data" hidden>
+        <div class="visualis-controls visualis-dashboard-controls" aria-label="Experiment controls">
+          <label class="tm-sr-only" for="experiments">Experiment</label>
+          <select id="experiments" class="tm-select visualis-selection"></select>
+          <div class="tm-btn-group" role="group" aria-label="Dashboard controls">
+            <button id="refresh" class="tm-btn tm-btn--icon" type="button" aria-label="Refresh" title="Refresh"><svg class="tm-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 3v3.5H9.5M12.6 6.5A5 5 0 1 0 13 9"/></svg></button>
+            <button id="reset-zoom" class="tm-btn tm-btn--icon" type="button" aria-label="Reset zoom" title="Reset zoom"><svg class="tm-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
+            <button id="follow-new" class="tm-btn tm-btn--icon" type="button" aria-label="Follow new experiments" aria-pressed="true" title="Follow new experiments: on"><svg class="tm-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10M8 14a6 6 0 1 0 0-12 6 6 0 0 0 0 12z"/></svg></button>
+          </div>
+        </div>
+        <div class="visualis-dashboard-top">
+        <header id="dashboard-identity" class="visualis-dashboard-identity" hidden>
+          <p id="dashboard-session-context" class="visualis-dashboard-context" hidden></p>
+          <h2 id="dashboard-heading"></h2>
+        </header>
+        <div id="dashboard-state" class="visualis-dashboard-state" hidden>
+          <strong id="dashboard-plan" class="visualis-plan-count" hidden></strong>
+          <span id="dashboard-freshness" class="visualis-freshness" role="img" aria-label="Waiting for data">
+            <span id="dashboard-freshness-mark" class="tm-mark" data-state="pending" aria-hidden="true"></span>
+            <span id="dashboard-freshness-label">Data</span><span id="dashboard-age" class="tm-mono">—</span>
+          </span>
+          <span id="dashboard-terminal" class="tm-meta" hidden></span>
+          <div class="visualis-elapsed">
+            <span class="visualis-elapsed-time"><span id="dashboard-duration">—</span><span id="dashboard-budget"></span></span>
+            <progress id="dashboard-progress" class="tm-progress" max="1" value="0" aria-label="Reported trial progress" hidden></progress>
+          </div>
+          <span id="dashboard-budget-note" class="tm-meta" hidden></span>
+          <span id="dashboard-samples" class="tm-meta"></span>
+          <span id="dashboard-load" class="tm-meta" role="status"></span>
+        </div>
+        </div>
+        <section id="dashboard-rank-overview" class="visualis-rank-overview" aria-label="Verified rank overview" hidden>
+          <div><span class="tm-meta" title="Initial rank">Start</span><strong class="visualis-rank-value" id="rank-start">—</strong></div>
+          <div><span class="tm-meta" title="Lowest verified rank reported so far">Rank</span><strong class="visualis-rank-value" id="rank-best">—</strong></div>
+          <div><span class="tm-meta" title="Pinned catalog ZT rank">ZT</span><strong class="visualis-rank-value" id="rank-zt">—</strong></div>
+          <div><span class="tm-meta" title="Pinned overall catalog rank">Overall</span><strong class="visualis-rank-value" id="rank-overall">—</strong></div>
+          <div><span class="tm-meta" title="Target rank">Target</span><strong class="visualis-rank-value" id="rank-target">—</strong></div>
+          <div id="rank-delta"><span class="tm-meta" title="Difference from the pinned reference rank">Δref</span><strong id="rank-comparison" class="visualis-rank-value">—</strong></div>
+        </section>
+        <div id="dashboard-settings-summary" class="visualis-header-settings" aria-label="Experiment settings" hidden></div>
+        <details id="dashboard-description" class="visualis-description" hidden>
+          <summary>Experiment description</summary>
+          <p id="dashboard-full-title"></p>
+          <p id="dashboard-description-text"></p>
+        </details>
+        <div id="dashboard"></div>
+      </section>
+    </section>
+    <section id="page-sessions" aria-labelledby="sessions-title" hidden>
+      <header class="tm-page-head visualis-page-head"><div class="tm-page-head__text"><h1 class="tm-page-title" id="sessions-title">Sessions</h1><p class="tm-subtitle">Research sessions group experiments. Compare verified results across subjects and algorithms; open a trial for its detailed dashboard.</p></div></header>
+      <div class="visualis-session-controls">
+        <label class="tm-label" for="session-select">Session</label><select class="tm-select" id="session-select"></select>
+        <button class="tm-btn" type="button" id="catalog-refresh">Refresh catalog</button>
+        <button class="tm-btn" type="button" id="session-export" disabled><svg class="tm-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8.5M4.5 7L8 10.5 11.5 7M2.5 13.5h11"/></svg> Export summary</button>
+        <span class="tm-meta" id="catalog-state" role="status">Live catalog not loaded</span>
+      </div>
+      <div class="visualis-empty" id="session-empty" hidden><h2>No sessions yet</h2><p>New session-aware producers will appear here. Earlier results remain in Experiments.</p><a class="tm-btn" href="#experiments">Open experiments</a></div>
+      <div id="session-detail"></div>
+    </section>
+    <section id="page-experiments" aria-labelledby="experiments-title" hidden>
+      <header class="tm-page-head visualis-page-head"><div class="tm-page-head__text"><h1 class="tm-page-title" id="experiments-title">Experiments</h1><p class="tm-subtitle">Browse collected experiments and open their dashboards. Archived results remain available when a source is removed.</p></div></header>
+      <section class="tm-panel"><div class="tm-panel__head visualis-section-head"><h2>Experiment archive <span id="experiment-count" class="tm-meta"></span></h2><input id="experiment-search" type="search" class="tm-input visualis-search" placeholder="Search experiments" aria-label="Search experiments"></div>
+      <div id="experiment-table-wrap" class="visualis-table" hidden><table class="tm-table"><thead><tr><th>Experiment</th><th>Session</th><th>Tensor</th><th class="tm-col-num">Result</th><th class="tm-col-num">Target</th><th class="tm-col-num" title="Difference from the historical reference in the indicated ring">Δref</th><th>Last reported status</th><th class="tm-col-num">Measurements</th><th>First observation</th><th>Last observation</th><th>Definition</th><th class="visualis-experiment-actions"><span class="tm-meta">Actions</span></th></tr></thead><tbody id="experiment-list"></tbody></table></div>
+      <div id="experiment-empty" class="visualis-empty" hidden><h2 id="experiment-empty-title">No experiments yet</h2><p id="experiment-empty-note">Collected definitions and measurements will appear here.</p><a class="tm-btn" href="#sources">View sources</a></div>
+      </section>
+    </section>
+    <section id="page-sources" aria-labelledby="sources-title" hidden>
+      <header class="tm-page-head visualis-page-head"><div class="tm-page-head__text"><h1 class="tm-page-title" id="sources-title">Sources</h1><p class="tm-subtitle">Manage collection endpoints on your compute hosts. Source credentials are never returned by the server.</p></div><button id="new-source" class="tm-btn tm-btn--primary" type="button">Add source</button></header>
+      <div class="visualis-source-layout">
+        <div><div id="sources" class="visualis-source-list"></div><section id="sources-empty" class="tm-panel visualis-empty" hidden><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="6" y="8" width="36" height="13"/><rect x="6" y="27" width="36" height="13"/><path d="M11 14h4M11 33h4M21 14h14M21 33h14"/></svg><h2>No sources registered</h2><p>Run visualis-source on a compute host, then register its reachable URL and transport token here.</p><button id="empty-add-source" type="button" class="tm-btn">Add your first source</button></section></div>
+        <section id="source-editor" class="tm-panel" hidden><div class="tm-panel__head"><h2 id="source-editor-title" class="tm-panel__title">Add source</h2></div><div class="tm-panel__body">
+          <form id="source-form">
+            <label class="tm-field"><span class="tm-label">Name</span><input class="tm-input" name="name" required maxlength="128" placeholder="Compute host"></label>
+            <label class="tm-field"><span class="tm-label">Source URL</span><input class="tm-input" name="url" type="url" placeholder="http://host:8790" required><small class="tm-field__hint">HTTP(S) origin of the visualis-source daemon.</small></label>
+            <label class="tm-field"><span class="tm-label">Source token</span><input class="tm-input" name="token" type="password" autocomplete="new-password" required minlength="32" maxlength="256"><small class="tm-field__hint">Transport credential of the source daemon, not a user login.</small></label>
+            <div class="visualis-controls"><button id="submit" class="tm-btn tm-btn--primary">Add source</button><button id="cancel" class="tm-btn tm-btn--ghost" type="button">Cancel</button></div>
+          </form>
+        </div></section>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="./assets/shell.js"></script>
+<script type="module" src="./live/app.js"></script>
+</body></html>
