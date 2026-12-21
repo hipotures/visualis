@@ -22,6 +22,6 @@ FROM alpine AS runtime
 RUN mkdir -p /home/app
 COPY --from=build --chmod=0755 /visualis-server /usr/local/bin/visualis-server
 LABEL org.opencontainers.image.source="https://github.com/hipotures/visualis"
-ENV VISUALIS_BIND=0.0.0.0:8080 VISUALIS_DATA_DIR=/home/app/data VISUALIS_REQUIRE_PERSISTENCE=true
+ENV VISUALIS_BIND=0.0.0.0:8080 VISUALIS_DATA_DIR=/home/app/data VISUALIS_REQUIRE_PERSISTENCE=true SQLITE_TMPDIR=/home/app/data
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/visualis-server"]

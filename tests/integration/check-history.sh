@@ -129,5 +129,27 @@ INSERT INTO snapshots(experiment_id,dataset,id,observed_ms) VALUES
   ('fmm-kw5-v2-test','rank-reference-v2','m-v2',40000000);
 SQL
 api experiments | jq -e '.experiments[]|select(.id=="fmm-kw5-v2-test") | .trial_identity[0].tensor=="kw5" and .trial_summary[0].best_rank==53 and .rank_reference[0].catalog_zt==55'
+# Archive visibility is independent of producer status and measurements.
+api experiments/ats-session-test -X PATCH --json '{"archived":true}' | jq -e '.archived'
+api experiments | jq -e '.experiments[]|select(.id=="ats-session-test")|.archived and .status=="completed" and .count==2'
+api sessions/s1 -X PATCH --json '{"archived":true}' | jq -e '.archived and (.ids|length)==2'
+api experiments | jq -e '[.experiments[]|select(.session.id=="s1" and .archived)]|length==2'
+api sessions/s1 -X PATCH --json '{"archived":false}' | jq -e '.archived==false'
+api experiments | jq -e '[.experiments[]|select(.archived)]|length==0'
+api experiments/demo-tensor -X PATCH --json '{"archived":true}' | jq -e '.archived'
+# Maintenance counts payload bytes and removes every related row atomically.
+sqlite3 -bail "$db" "INSERT INTO definitions SELECT experiment_id,2,json_set(payload,'$.version',2),source_id FROM definitions WHERE experiment_id='demo-tensor'"
+bytes=$(sqlite3 -bail "$db" "SELECT (SELECT sum(length(CAST(payload AS BLOB))) FROM definitions WHERE experiment_id='demo-tensor') + (SELECT sum(length(CAST(payload AS BLOB))) FROM measurements WHERE experiment_id='demo-tensor')")
+api maintenance | jq -e --argjson bytes "$bytes" '.database_bytes>0 and .experiment_bytes["demo-tensor"]==$bytes'
+api experiments/demo-tensor -X DELETE | jq -e '.deleted==["demo-tensor"]'
+api sessions/s1 -X DELETE | jq -e '(.deleted|sort)==["ats-session-other","ats-session-test"]'
+for table in definitions measurements history snapshots archived_experiments; do
+  [[ $(sqlite3 -bail "$db" "SELECT count(*) FROM $table WHERE experiment_id IN ('demo-tensor','ats-session-test','ats-session-other')") == 0 ]]
+done
+[[ $(sqlite3 -bail "$db" "SELECT count(*) FROM deleted_experiments") == 3 ]]
+api experiments | jq -e '([.experiments[].id]|sort)==["fmm-kw5-v2-test","new-run"]'
+api sources | jq -e '.sources|length==1'
+api maintenance/vacuum --json '{}' | jq -e '.before_bytes>.after_bytes and .after_bytes>0 and .checkpoint_complete'
+api archives/new-run | jq -e '.measurements|length==1'
 [[ $(sqlite3 -bail "$db" "PRAGMA integrity_check") == ok ]]
 echo 'PASS migration, late snapshots, bounded windows, streaming export, session summaries, start ordering and private source edits'

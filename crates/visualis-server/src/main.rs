@@ -93,6 +93,10 @@ async fn open_db(dir: &std::path::Path) -> Result<SqlitePool> {
     }
     sqlx::query("CREATE INDEX IF NOT EXISTS measurement_inventory ON measurements(experiment_id, observed_ms, id) WHERE json_type(payload,'$.resources.inventory')='object'")
         .execute(&mut *tx).await?;
+    sqlx::query("CREATE TABLE IF NOT EXISTS deleted_experiments (experiment_id TEXT PRIMARY KEY)")
+        .execute(&mut *tx).await?;
+    sqlx::query("CREATE TABLE IF NOT EXISTS archived_experiments (experiment_id TEXT PRIMARY KEY)")
+        .execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(db)
 }

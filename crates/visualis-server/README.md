@@ -97,3 +97,22 @@ measurement table with stable arrival IDs, counts and snapshot indexes.
 Back up beforehand and allow temporary space for a second copy and WAL.
 Runtime settings come from the service environment. The database persists
 source settings and history. Reusing the same mounted home keeps both.
+
+### Maintenance
+
+Enable Maintenance in Settings to expose archive deletion and database size controls.
+The displayed experiment sizes are UTF-8 bytes of stored measurement and definition
+payloads, refreshed on demand. Session sizes sum their experiment sizes.
+Deleting an experiment or session removes its archived definitions, measurements,
+history and snapshots in one transaction. Deleted experiment IDs are retained
+in a small exclusion table so retained source definitions and in-flight collection
+cannot restore them. Pending source files for deleted IDs remain on the source.
+VACUUM rebuilds the SQLite database and attempts to truncate the WAL, reporting
+database page bytes before and after the operation. Collection may wait for the
+write lock. The operation requires temporary disk space on the persistent volume.
+
+Archive and unarchive actions preserve all collected data and producer status.
+Archived experiments are excluded from the dashboard selector and automatic
+following, but remain in Sessions and Experiments. Archiving a session updates
+all its currently registered experiments in a single transaction. New experiment
+IDs remain visible. Unarchive an experiment to view its dashboard. Sessions and Experiments use searchable, paginated tables with page sizes fitted to the viewport.

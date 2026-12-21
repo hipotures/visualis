@@ -112,3 +112,22 @@ wait_for acked "$b" next
 test -f "$b/pending/conflict.json"
 count 5
 echo "PASS: malformed pages, interrupted read, restart, retries, source isolation and conflicts"
+
+# Archiving retains collection and survives restart.
+api "experiments/$exp" -X PATCH --json '{"archived":true}' | jq -e '.archived'
+publish "$b" while-archived '.definition_version=2'
+wait_for acked "$b" while-archived
+count 6
+kill "$collector"; wait "$collector"; collector=""
+start_server
+api experiments | jq -e '.experiments[0].archived and .experiments[0].count==6'
+# A deleted experiment must stay deleted after new source data and restart.
+api "experiments/$exp" -X DELETE | jq -e --arg exp "$exp" '.deleted==[$exp]'
+publish "$b" after-deletion '.definition_version=2'
+kill "$collector"; wait "$collector"; collector=""
+start_server
+sleep 3
+api experiments | jq -e '.experiments==[]'
+api sources | jq -e 'all(.sources[]; .last_error==null)'
+test -f "$b/pending/after-deletion.json"
+echo "PASS: deleted identities survive restarts and cannot be reimported"

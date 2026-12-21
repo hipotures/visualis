@@ -23,7 +23,7 @@ for(const savedZone of [null,'Europe/Warsaw']){
     matchMedia(){return {matches:false};},
     Option:class{constructor(label,value){this.value=value;}},
     CustomEvent:class{constructor(name,options){this.type=name;this.detail=options?.detail;}}});
-  assert.match(elements.topbar.innerHTML,/class="tm-brand__mark" aria-hidden="true">V/);
+  assert.match(elements.topbar.innerHTML,/class="visualis-brand-icon" src="\.\/assets\/favicon\.svg"/);
   assert.match(elements.topbar.innerHTML,/class="tm-segmented tm-segmented--sm/);
   assert.match(elements.rail.innerHTML,/class="tm-nav__item"/);
   assert.equal(theme,'dark');

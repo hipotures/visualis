@@ -15,6 +15,9 @@ assert.equal(choose([n,b,a],[b,a],'old','',false,true),'old');
 assert.equal(choose([n,b,a],[b,a],'old','active',true,true),'active');
 assert.equal(choose([n,b,a],[n,b,a],'old','',true,true),'old');
 assert.equal(choose([n,b,a],[],'old','',true,false),'old');
+assert.equal(choose([{...n,archived:true},b,a],[b,a],'old','',true,true),'old');
+assert.equal(choose([{...a,archived:true},b],[b,a],'old','',false,true),'active');
+assert.equal(choose([{...a,archived:true}],[a],'old','',true,true),'');
 assert.equal(choose([n,b,a],[],'','',true,false),'new');
 assert.equal(choose([{...n,status:'completed'},b,a],[b,a],'old','',true,true),'old');
 assert.equal(ctx.statusInfo(n,6000)[1],'success');
@@ -103,7 +106,12 @@ assert.equal(ctx.runProgress({...ats,trial_identity:[{policies:'static-advanced,
 assert.equal(ctx.runProgress({...ats,trial_summary:[]},100000).ratio,null);
 assert.match(liveHtml,/id="follow-new"[^>]*aria-pressed="true"/);
 assert.doesNotMatch(liveHtml,/id="dashboard-start"|id="dashboard-latest"|id="export"/);
-assert.match(source,/controls\.append\(dashboardAction\(e\.id\),archiveAction\(e\.id\)\)/);
+assert.match(source,/controls\.append\(dashboardButton,archiveAction\(e\.id\),archiveToggle\(/);
+assert.match(liveHtml,/id="experiment-pagination"/);
+assert.match(liveHtml,/id="session-pagination"/);
+assert.match(liveHtml,/id="session-search"/);
+assert.doesNotMatch(liveHtml,/id="session-select"/);
+assert.match(source,/window.addEventListener\('resize',\(\)=>requestAnimationFrame\(fitVisiblePage\)\)/);
 
 const planItem=(offset,slots,completed,total=60)=>({plan_progress:[{plan_id:'screen-1',total,offset,slots,completed}]});
 assert.equal(ctx.plannedProgress([planItem(0,1,0)]).total,60);

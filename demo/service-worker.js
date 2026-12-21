@@ -16,6 +16,7 @@ async function load() {
       trial_identity:datasets['trial-identity'], trial_summary:datasets.summary,
       rank_reference:datasets['rank-reference']};
   });
+  data.sizes = Object.fromEntries(data.archives.map(a=>[a.experiment_id,new TextEncoder().encode(JSON.stringify(a)).length]));
   return data;
 }
 
@@ -37,6 +38,7 @@ function summary({definitions, measurements}) {
 
 // Worker memory only. A reload gets a new client ID and the original fixtures.
 const edits = new Map();
+const maintenance = new Map();
 const errorResponse = (status,error) => Response.json({error},{status});
 
 async function sources(request, clientId, initial, id) {
@@ -84,10 +86,48 @@ async function serve(request, url, clientId) {
   const path = url.pathname.slice(api.pathname.length);
   const match = /^sources(?:\/([a-zA-Z0-9_-]+))?$/.exec(path);
   if (match) return sources(request,clientId,data.sources,match[1]);
+  const sizes = data.sizes;
+  const total = Object.values(sizes).reduce((sum,n)=>sum+n,0);
+  if (maintenance.size && (['DELETE','PATCH','POST'].includes(request.method))) {
+    const clients = await self.clients.matchAll();
+    for(const key of maintenance.keys())if(!clients.some(client=>client.id===key))maintenance.delete(key);
+  }
+  const state = maintenance.get(clientId) ?? {deleted:new Set(),archived:new Set(),bytes:total};
+  const items = data.experiments.filter(e=>!state.deleted.has(e.id)).map(e=>({...e,archived:state.archived.has(e.id)}));
+  const archives = data.archives.filter(a=>!state.deleted.has(a.experiment_id));
+  const activeSizes = Object.fromEntries(items.map(e=>[e.id,sizes[e.id]]));
+  if (path === 'maintenance' && request.method === 'GET') {
+    return Response.json({database_bytes:state.bytes,experiment_bytes:activeSizes});
+  }
+  if (path === 'maintenance/vacuum' && request.method === 'POST' && clientId) {
+    const before_bytes=state.bytes;
+    state.bytes=Object.values(activeSizes).reduce((sum,n)=>sum+n,0);
+    maintenance.set(clientId,state);
+    return Response.json({before_bytes,after_bytes:state.bytes,checkpoint_complete:true});
+  }
+  const deletion=/^(experiments|sessions)\/([^/]+)$/.exec(path);
+  if (deletion && ['DELETE','PATCH'].includes(request.method) && clientId) {
+    const id=decodeURIComponent(deletion[2]);
+    const deleted=items.filter(e=>deletion[1]==='experiments'?e.id===id:e.session?.id===id).map(e=>e.id);
+    if(!deleted.length)return errorResponse(404,'Unknown demo resource');
+    if(request.method==='PATCH'){
+      const input=await request.json().catch(()=>null);
+      if(typeof input?.archived!=='boolean')return errorResponse(400,'Expected archived flag');
+      for(const id of deleted){
+        if(input.archived)state.archived.add(id);
+        else state.archived.delete(id);
+      }
+      maintenance.set(clientId,state);
+      return Response.json({ids:deleted,archived:input.archived});
+    }
+    deleted.forEach(id=>{state.deleted.add(id);state.archived.delete(id);});
+    maintenance.set(clientId,state);
+    return Response.json({deleted});
+  }
   if (request.method !== 'GET') return errorResponse(405,'Read-only archive');
-  if (path === 'experiments') return Response.json({experiments:data.experiments});
+  if (path === 'experiments') return Response.json({experiments:items});
   if (path === 'rank-catalog') return Response.json(data.catalog);
-  for (const archive of data.archives) {
+  for (const archive of archives) {
     const id = archive.experiment_id;
     if (path === 'exports/'+id) return Response.json(archive);
     if (path === 'archives/'+id) {
@@ -96,7 +136,7 @@ async function serve(request, url, clientId) {
     }
     const {id:sid,title} = archive.definitions[0].session;
     if (path === 'session-exports/'+sid) {
-      const entries = data.archives.filter(a => a.definitions[0].session.id === sid);
+      const entries = archives.filter(a => a.definitions[0].session.id === sid);
       return Response.json({schema_version:1,kind:'visualis-session-summary',
         session:{id:sid,title},exported_at:new Date().toISOString(),
         coverage:{append:'all collected batches',snapshots:'latest collected batch per dataset',

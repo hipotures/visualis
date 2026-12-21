@@ -11,7 +11,7 @@ const scope = 'https://example.org/visualis/';
 const handlers = {};
 const self = {clients:{matchAll:async()=>[{id:'tab'},{id:'other'}]},registration:{scope},addEventListener(name,fn){handlers[name]=fn;}};
 runInNewContext(read('service-worker.js'), {
-  self,URL,Response,structuredClone,crypto,
+  self,URL,Response,structuredClone,crypto,TextEncoder,
   async fetch(path) {
     assert.equal(path,'./demo.json');
     return new Response(read('demo.json'));
@@ -86,3 +86,21 @@ for(const item of experiments){
   assert(archive.definitions[0].widgets.filter(w=>w.kind==='chart').length>=2);
 }
 console.log('PASS: shared frontend, API scope, source edits and isolation, sources, sessions and 15 archives');
+
+const initialSize = (await get('maintenance')).database_bytes;
+const session = experiments[0].session.id;
+const archived = await request('api/v1/sessions/'+session,'PATCH',{archived:true});
+assert.equal(archived.status,200);
+assert((await get('experiments')).experiments.filter(e=>e.session.id===session).every(e=>e.archived));
+assert.equal((await get('experiments')).experiments.length,15);
+assert.equal((await (await request('api/v1/experiments','GET',undefined,'other')).json()).experiments.some(e=>e.archived),false);
+const removed = await request('api/v1/sessions/'+session,'DELETE');
+assert.equal(removed.status,200);
+const {deleted} = await removed.json();
+assert.equal(deleted.length,experiments.filter(e=>e.session.id===session).length);
+assert.equal((await get('experiments')).experiments.length,15-deleted.length);
+assert.equal((await request('api/v1/archives/'+deleted[0])).status,404);
+const vacuum = await (await request('api/v1/maintenance/vacuum','POST',{})).json();
+assert.equal(vacuum.before_bytes,initialSize);
+assert(vacuum.after_bytes<initialSize);
+assert.equal((await (await request('api/v1/experiments','GET',undefined,'other')).json()).experiments.length,15);

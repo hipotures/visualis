@@ -11,6 +11,10 @@ const number = new Intl.NumberFormat();
 const statuses = {running:'Running',completed:'Completed',failed:'Failed',interrupted:'Interrupted'};
 const pages = ['dashboard','sessions','experiments','sources'];
 let selectedSession='', catalogSnapshot=null;
+let maintenance=false, maintenanceStats=null, maintenanceBusy=false;
+const listPages={experiment:{page:1,size:20},session:{page:1,size:10}};
+const mib=bytes=>Number.isFinite(bytes)?number.format(Math.round(bytes/1048576*100)/100)+' MiB':'—';
+
 try { selectedSession=localStorage.getItem('visualis-selected-session')||''; } catch {}
 const uiRevision = document.querySelector('meta[name="visualis-ui-revision"]')?.content;
 const restoreKey = 'visualis-restore-workspace';
@@ -47,6 +51,7 @@ function report(error) {
 // Stable start order, independent of later samples or completion. New IDs alone
 // trigger auto-follow; an update to an already known experiment never does.
 function chooseExperiment(items, oldItems, previous, explicit, follow, initialized) {
+  items=items.filter(item=>!item.archived);
   const has = id => items.some(item => item.id === id);
   if (explicit && has(explicit)) return explicit;
   if (follow && initialized) {
@@ -419,8 +424,14 @@ function showPage() {
   document.title = next[0].toUpperCase() + next.slice(1) + ' — Visualis';
   if (next === 'dashboard') { resetView(); refresh(true,loaded); }
   if (next === 'sessions') renderSessions();
+  if (next === 'experiments') renderExperiments();
+  requestAnimationFrame(fitVisiblePage);
 }
 function openExperiment(id) {
+  if(experimentItems.find(item=>item.id===id)?.archived){
+    toast({title:'Unarchive this experiment to view its dashboard'});
+    return;
+  }
   pendingSelection = id;
   if (currentPage === 'dashboard') refresh(true,loaded);
   else location.hash = 'dashboard';
@@ -429,22 +440,113 @@ function updateOverview() {
   $('nav-sessions').textContent = number.format(groupSessions(experimentItems).length);
   $('nav-experiments').textContent = number.format(experimentItems.length);
   $('nav-sources').textContent = number.format(sourceItems.length);
-  $('dashboard-empty').hidden = experimentItems.length > 0;
-  $('dashboard-data').hidden = experimentItems.length === 0;
+  const hasVisible=experimentItems.some(e=>!e.archived);
+  $('dashboard-empty').hidden = hasVisible;
+  $('dashboard-data').hidden = !hasVisible;
   $('dashboard-empty-title').textContent = sourceItems.length ? 'Waiting for experiment data' : 'Connect your first source';
   $('dashboard-empty-note').textContent = sourceItems.length ? 'Measurements will appear after a source publishes its first experiment definition and the collector synchronizes.' : 'Register a source on a compute host to collect experiment definitions and measurements automatically.';
   $('empty-source').textContent = sourceItems.length ? 'View sources' : 'Connect a source';
+  if(!hasVisible&&experimentItems.length){
+    $('dashboard-empty-title').textContent='All experiments are archived';
+    $('dashboard-empty-note').textContent='Unarchive an experiment from Experiments to display its dashboard.';
+    $('empty-source').textContent='View experiments';
+  }
+}
+async function loadMaintenance(){
+  if(!maintenance)return;
+  const data=await (await request('maintenance')).json();
+  maintenanceStats=data;
+  $('maintenance-size').textContent='Database: '+mib(data.database_bytes)+' (last refresh)';
+  renderExperiments();
+  if(currentPage==='sessions')renderSessions();
+}
+function trashAction(kind,item){
+  const button=iconAction('Delete '+kind,async()=>{
+    if(maintenanceBusy||!maintenance)return;
+    const count=kind==='session'?item.items.length:1;
+    if(!await confirmDialog({title:'Delete '+item.title+'?',body:'Permanently remove '+count+' experiment(s), their measurements and dashboard definitions. Deleted experiment IDs will no longer be collected.',confirm:'Delete',danger:true}))return;
+    if(maintenanceBusy||!maintenance)return;
+    maintenanceBusy=true;
+    try{
+      const data=await (await request(kind+'s/'+encodeURIComponent(item.id),'DELETE')).json();
+      for(const [key,value] of archiveCache)if(data.deleted.includes(value.id))archiveCache.delete(key);
+      prefetch?.controller.abort();prefetch=null;
+      resetView();
+      await refresh();
+      await loadMaintenance();
+      toast({title:'Deleted '+data.deleted.length+' experiment(s)'});
+    }finally{maintenanceBusy=false;}
+  },'M2 4h12M6 4V2h4v2M4 4l.7 10h6.6L12 4M6.5 6v6M9.5 6v6');
+  return button;
+}
+function archiveToggle(kind,item){
+  const archived=kind==='session'?item.items.every(e=>e.archived):Boolean(item.archived);
+  const label=(archived?'Unarchive ':'Archive ')+kind;
+  const button=iconAction(label,async()=>{
+    await request(kind+'s/'+encodeURIComponent(item.id),'PATCH',{archived:!archived});
+    await refresh();
+  },'M2 2h12v4H2zM3 6v8h10V6M6 9h4');
+  button.setAttribute('aria-pressed',String(archived));
+  return button;
+}
+function sessionStatus(session){
+  const archived=session.items.filter(e=>e.archived).length;
+  if(archived===session.items.length)return 'Archived';
+  if(archived)return 'Partially archived';
+  if(session.items.some(e=>e.status==='running'))return 'Active';
+  if(session.items.every(e=>e.status==='completed'))return 'Completed';
+  return 'Idle';
+}
+function renderSessionList(sessions){
+  $('session-measurements-heading').hidden=!maintenance;
+  $('session-bytes-heading').hidden=!maintenance;
+  const {page,size}=listPages.session;
+  const start=(page-1)*size;
+  const rows=sessions.slice(start,start+size).map(session=>{
+    const row=el('tr',''),name=el('td','');
+    row.setAttribute('aria-selected',String(session.id===selectedSession));
+    const button=el('button',session.title,'tm-link');
+    button.type='button';
+    button.onclick=()=>{
+      selectedSession=session.id;
+      try{localStorage.setItem('visualis-selected-session',selectedSession);}catch{}
+      renderSessions();
+    };
+    name.append(button);
+    const state=sessionStatus(session);
+    const status=el('td','');
+    status.append(el('span',state,'tm-badge tm-badge--'+(['Active','Completed'].includes(state)?'success':'pending')));
+    const controls=el('td','','visualis-experiment-actions');
+    controls.append(archiveToggle('session',session));
+    row.append(name,status,el('td',number.format(session.items.length),'tm-num'));
+    if(maintenance){
+      const sizes=session.items.map(item=>maintenanceStats?.experiment_bytes[item.id]);
+      const bytes=sizes.every(Number.isFinite)?sizes.reduce((sum,n)=>sum+n,0):null;
+      row.append(el('td',number.format(session.items.reduce((sum,item)=>sum+item.count,0)),'tm-num'),el('td',mib(bytes),'tm-num'));
+      controls.append(trashAction('session',session));
+    }
+    row.append(controls);return row;
+  });
+  $('session-list').replaceChildren(...rows);
+  $('session-table-wrap').hidden=!sessions.length;
+  renderPagination('session',sessions.length,renderSessions);
 }
 function renderSessions(){
-  const sessions=groupSessions(experimentItems), picker=$('session-select');
-  if(!sessions.some(s=>s.id===selectedSession))selectedSession=sessions[0]?.id||'';
-  const options=sessions.map(s=>new Option(s.title,s.id));
-  if(JSON.stringify([...picker.options].map(o=>[o.value,o.text]))!==JSON.stringify(options.map(o=>[o.value,o.text])))picker.replaceChildren(...options);
-  picker.value=selectedSession;picker.disabled=!sessions.length;
+  const all=groupSessions(experimentItems), query=$('session-search').value.trim().toLowerCase(), status=$('session-status').value;
+  const sessions=all.filter(s=>(s.title+' '+s.id).toLowerCase().includes(query)&&(!status||sessionStatus(s)===status));
+  const pagination=listPages.session;
+  pagination.page=Math.min(pagination.page,Math.max(1,Math.ceil(sessions.length/pagination.size)));
+  const selectedIndex=sessions.findIndex(s=>s.id===selectedSession);
+  if(selectedIndex<0)selectedSession=sessions[(pagination.page-1)*pagination.size]?.id||'';
+  else pagination.page=Math.floor(selectedIndex/pagination.size)+1;
+  $('session-count').textContent=number.format(sessions.length)+' / '+number.format(all.length);
   $('session-export').disabled=!selectedSession;
   $('session-empty').hidden=!!sessions.length;
+  $('session-detail-panel').hidden=!selectedSession;
+  renderSessionList(sessions);
   const root=$('session-detail');root.replaceChildren();
   const session=sessions.find(s=>s.id===selectedSession);if(!session)return;
+  $('session-detail-title').textContent=session.title;
   const active=session.items.filter(e=>e.status==='running').length;
   const tally=sessionProgress(session.items);
   const overview=el('div','','visualis-plan-line');
@@ -455,6 +557,8 @@ function renderSessions(){
     if(tally.legacy)overview.append(el('span',tally.legacy+' unplanned','tm-meta'));
   }else overview.append(el('span',tally.completed+'/'+tally.total+' observed','tm-meta'));
   overview.append(el('span',active+' active','tm-meta'));
+  const archived=session.items.filter(e=>e.archived).length;
+  if(archived)overview.append(el('span',archived===session.items.length?'Archived':archived+' archived','tm-badge tm-badge--pending'));
   root.append(overview);
   for(const group of session.groups.values()){
     const section=el('section','','visualis-session-block');
@@ -554,6 +658,7 @@ function iconAction(label,fn,pathData){
 function dashboardAction(id){return iconAction('Open dashboard',()=>openExperiment(id),'M2 14V9M6 14V4M10 14V7M14 14V2M1 14.5h14');}
 function archiveAction(id){return iconAction('Download archive',()=>downloadArchive(id),'M8 2v8.5M4.5 7L8 10.5 11.5 7M2.5 13.5h11');}
 function renderExperiments() {
+  $('maintenance-bytes-heading').hidden=!maintenance;
   const query = $('experiment-search').value.trim().toLowerCase();
   const items = experimentItems.filter(e => (e.title + ' ' + tensorName(e) + ' ' + (e.description || '') + ' ' + (e.session?.title || '') + ' ' + (e.session?.group_title || '') + ' ' + e.id).toLowerCase().includes(query));
   $('experiment-count').textContent = number.format(items.length) + ' / ' + number.format(experimentItems.length);
@@ -561,7 +666,11 @@ function renderExperiments() {
   $('experiment-empty').hidden = !!items.length;
   $('experiment-empty-title').textContent = query ? 'No matching experiments' : 'No experiments yet';
   $('experiment-empty-note').textContent = query ? 'Try another experiment title or identifier.' : 'Collected definitions and measurements will appear here.';
-  $('experiment-list').replaceChildren(...items.map(e => {
+  const pagination=listPages.experiment;
+  pagination.page=Math.min(pagination.page,Math.max(1,Math.ceil(items.length/pagination.size)));
+  const start=(pagination.page-1)*pagination.size;
+  renderPagination('experiment',items.length,renderExperiments);
+  $('experiment-list').replaceChildren(...items.slice(start,start+pagination.size).map(e => {
     const row = document.createElement('tr');
     const title = document.createElement('td');
     title.append(el('strong',shortTitle(e.title)),el('span',e.id,'visualis-experiment-id'));
@@ -570,13 +679,17 @@ function renderExperiments() {
     const count = el('td',number.format(e.count),'tm-num');
     const status = el('td','');
     const [label,tone] = statusInfo(e);
-    status.append(el('span',label,'tm-badge tm-badge--'+tone));
+    const badge=el('span',e.archived?'Archived':label,'tm-badge tm-badge--'+(e.archived?'pending':tone));
+    if(e.archived)badge.title=label;
+    status.append(badge);
     const started=timestampCell(e.started);
     const latest=timestampCell(e.latest);
     const version = el('td','v' + e.version);
     const controls = document.createElement('td');
     controls.className='visualis-experiment-actions';
-    controls.append(dashboardAction(e.id),archiveAction(e.id));
+    const dashboardButton=dashboardAction(e.id);
+    dashboardButton.disabled=Boolean(e.archived);
+    controls.append(dashboardButton,archiveAction(e.id),archiveToggle('experiment',e));
     const session=el('td',e.session?.title||'—');
     if(e.session)session.append(el('span',e.session.group_title,'visualis-experiment-description'));
     const result=el('td','','tm-num visualis-archive-metric');
@@ -597,9 +710,60 @@ function renderExperiments() {
     }
     if(!ranks.length){result.textContent='—';target.textContent='—';delta.textContent='—';}
     const tensor=el('td',tensorName(e)||'—','visualis-tensor-name');
-    row.append(title,session,tensor,result,target,delta,status,count,started,latest,version,controls);
+    row.append(title,session,tensor,result,target,delta,status,count,started,latest,version);
+    if(maintenance){
+      row.append(el('td',mib(maintenanceStats?.experiment_bytes[e.id]),'tm-num'));
+      controls.append(trashAction('experiment',e));
+    }
+    row.append(controls);
     return row;
   }));
+}
+function renderPagination(kind,total,render){
+  const target=$(kind+'-pagination');
+  target.hidden=!total;
+  const pagination=listPages[kind],{page,size}=pagination;
+  const last=Math.max(1,Math.ceil(total/size));
+  const signature=JSON.stringify([page,total]);
+  if(target.dataset.signature===signature)return;
+  target.dataset.signature=signature;
+  const button=(label,value,description)=>{
+    const control=el('button',label,'tm-pagination__page');
+    control.type='button';
+    control.setAttribute('aria-label',description);
+    control.disabled=value<1||value>last;
+    if(value===page&&typeof label==='number')control.setAttribute('aria-current','page');
+    control.onclick=()=>{
+      pagination.page=value;
+      if(kind==='session')selectedSession='';
+      render();
+      requestAnimationFrame(fitVisiblePage);
+    };
+    return control;
+  };
+  const first=Math.max(1,Math.min(page-2,last-4)),end=Math.min(last,first+4);
+  target.replaceChildren(el('span',((page-1)*size+1)+'–'+Math.min(page*size,total)+' of '+total,'tm-pagination__info'),
+    button('‹',page-1,'Previous page'),
+    ...Array.from({length:Math.max(0,end-first+1)},(_,i)=>button(first+i,first+i,'Page '+(first+i))),
+    button('›',page+1,'Next page'));
+}
+// Keep the first visible record on resize. Measure actual rows rather than
+// assuming a fixed pixel height across themes, zoom levels and window sizes.
+function fitVisiblePage(){
+  const kind=currentPage==='sessions'?'session':currentPage==='experiments'?'experiment':null;
+  if(!kind)return;
+  const wrap=$(kind+'-table-wrap'),footer=$(kind+'-pagination'),body=$(kind+'-list');
+  if(wrap.hidden||!body.rows.length)return;
+  const header=wrap.querySelector('thead');
+  const rowHeight=Math.max(...Array.from(body.rows,row=>row.getBoundingClientRect().height));
+  const available=window.innerHeight-Math.max(0,header.getBoundingClientRect().bottom)-footer.getBoundingClientRect().height-24-(wrap.offsetHeight-wrap.clientHeight);
+  if(!rowHeight)return;
+  const size=Math.max(1,Math.min(100,Math.floor(available/rowHeight)));
+  const pagination=listPages[kind];
+  if(size===pagination.size)return;
+  pagination.page=Math.floor((pagination.page-1)*pagination.size/size)+1;
+  pagination.size=size;
+  if(kind==='session')renderSessions();else renderExperiments();
 }
 function el(tag, text, cls = '') {
   const node = document.createElement(tag);
@@ -656,8 +820,9 @@ async function loadArchive(selection,span,saved,signal) {
   return {archive,since,latest,id,version,count,span,cursor:response.headers.get('x-visualis-cursor')};
 }
 function preloadOther(selected,span) {
-  if(document.hidden||experimentItems.length!==2||prefetch)return;
-  const other=experimentItems.find(e=>e.id!==selected);
+  const visible=experimentItems.filter(e=>!e.archived);
+  if(document.hidden||visible.length!==2||prefetch)return;
+  const other=visible.find(e=>e.id!==selected);
   if(!other)return;
   const key=archiveKey(other.id,span);
   if(sameArchive(archiveCache.get(key),other,span))return;
@@ -770,16 +935,18 @@ async function refresh(force = false, selectionOnly = false) {
       const [s,e] = await Promise.all(['sources','experiments'].map(async path => (await get(path)).json()));
       signal.throwIfAborted();
       sourceItems = s.sources;
-      const changed = !loaded || JSON.stringify(experimentItems) !== JSON.stringify(e.experiments);
+      const firstLoad=!loaded;
+      const changed = firstLoad || JSON.stringify(experimentItems) !== JSON.stringify(e.experiments);
       nextSelection = chooseExperiment(e.experiments,experimentItems,nextSelection,pendingSelection,following() && currentPage==='dashboard',loaded);
       experimentItems = e.experiments;
       loaded = true;
       sources(sourceItems);
       updateOverview();
       if (changed) {
-        select.replaceChildren(...experimentItems.map(x => new Option('',x.id)));
+        select.replaceChildren(...experimentItems.filter(x=>!x.archived).map(x => new Option('',x.id)));
         renderExperiments();
         if(currentPage==='sessions')renderSessions();
+        if(firstLoad)requestAnimationFrame(fitVisiblePage);
       }
     }
     // Refresh status colors even if only the freshness deadline has changed.
@@ -787,7 +954,7 @@ async function refresh(force = false, selectionOnly = false) {
     for (const option of select.options) { const item=byId.get(option.value); if(item) updateOption(option,item); }
     const previous = nextSelection;
     pendingSelection = '';
-    if (experimentItems.some(x => x.id === previous)) select.value = previous;
+    if (experimentItems.some(x => x.id === previous&&!x.archived)) select.value = previous;
     const selected = experimentItems.find(x => x.id === select.value);
     selectedId = selected?.id || '';
      if (currentPage !== 'dashboard') {
@@ -834,22 +1001,51 @@ async function refresh(force = false, selectionOnly = false) {
   finally { if (refreshRequest === active) refreshRequest = null; }
 }
 
+$('maintenance-mode').onchange=async()=>{
+  maintenance=$('maintenance-mode').checked;
+  $('maintenance-settings').hidden=!maintenance;
+  renderExperiments();
+  if(currentPage==='sessions')renderSessions();
+  requestAnimationFrame(fitVisiblePage);
+  if(maintenance){
+    $('maintenance-size').textContent='Reading database sizes…';
+    try{await loadMaintenance();}catch(error){$('maintenance-size').textContent=error.message;}
+  }
+};
+$('maintenance-refresh').onclick=async()=>{
+  try{await loadMaintenance();}catch(error){$('maintenance-size').textContent=error.message;}
+};
+$('maintenance-vacuum').onclick=async()=>{
+  if(maintenanceBusy||!maintenance)return;
+  if(!await confirmDialog({title:'VACUUM database?',body:'Rebuild the database to reclaim free space. Collection may briefly wait for the database write lock.',confirm:'VACUUM'}))return;
+  if(maintenanceBusy||!maintenance)return;
+  maintenanceBusy=true;
+  const button=$('maintenance-vacuum'),result=$('maintenance-result');
+  button.disabled=true;
+  result.textContent='VACUUM running…';
+  try{
+    const data=await (await request('maintenance/vacuum','POST',{})).json();
+    result.textContent='Before '+mib(data.before_bytes)+' · After '+mib(data.after_bytes)+' · Reclaimed '+mib(data.before_bytes-data.after_bytes)+(data.checkpoint_complete?'':' · WAL checkpoint pending');
+    await loadMaintenance();
+  }catch(error){result.textContent=error.message;}
+  finally{button.disabled=false;maintenanceBusy=false;}
+};
 validateInline(form);
 $('cancel').onclick = () => { edit(undefined,false); $('new-source').focus(); };
 $('new-source').onclick = $('empty-add-source').onclick = () => edit();
 $('empty-source').onclick = () => {
+  if(experimentItems.length&&!experimentItems.some(e=>!e.archived)){location.hash='experiments';showPage();return;}
   location.hash = 'sources';
   showPage();
   if (!sourceItems.length) edit();
 };
 try { $('dashboard-description').open=localStorage.getItem('visualis-description-open')==='true'; } catch {}
 $('dashboard-description').addEventListener('toggle',()=>{try{localStorage.setItem('visualis-description-open',String($('dashboard-description').open));}catch{}});
-$('experiment-search').oninput = renderExperiments;
-$('session-select').onchange=()=>{
-  selectedSession=$('session-select').value;
-  try{localStorage.setItem('visualis-selected-session',selectedSession);}catch{}
-  renderSessions();
+$('experiment-search').oninput=()=>{listPages.experiment.page=1;renderExperiments();requestAnimationFrame(fitVisiblePage);};
+$('session-search').oninput=$('session-status').onchange=()=>{
+  listPages.session.page=1;selectedSession='';renderSessions();requestAnimationFrame(fitVisiblePage);
 };
+window.addEventListener('resize',()=>requestAnimationFrame(fitVisiblePage));
 $('session-export').onclick=async()=>{
   const id=selectedSession,button=$('session-export');
   if(!id||button.disabled)return;

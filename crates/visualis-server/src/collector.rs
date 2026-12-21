@@ -64,6 +64,11 @@ async fn request(
     Ok(parse_json(&bytes)?)
 }
 
+async fn deleted(db: &SqlitePool, exp: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar::<_, i64>("SELECT EXISTS(SELECT 1 FROM deleted_experiments WHERE experiment_id=?)")
+        .bind(exp).fetch_one(db).await? != 0)
+}
+
 async fn import_definition(a: &App, s: &Source, exp: &str, ver: u64) -> Result<()> {
     let v = request(
         a,
@@ -96,6 +101,10 @@ async fn import_definition(a: &App, s: &Source, exp: &str, ver: u64) -> Result<(
         return Ok(());
     }
     let mut tx = a.db.begin_with("BEGIN IMMEDIATE").await?;
+    if sqlx::query_scalar::<_, i64>("SELECT EXISTS(SELECT 1 FROM deleted_experiments WHERE experiment_id=?)")
+        .bind(exp).fetch_one(&mut *tx).await? != 0 {
+        return Ok(());
+    }
     let existing =
         sqlx::query_scalar::<_, String>("SELECT payload FROM definitions WHERE experiment_id=?")
             .bind(exp)
@@ -176,6 +185,10 @@ async fn save_batch(
     }
     s.current(db).await?;
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
+    if sqlx::query_scalar::<_, i64>("SELECT EXISTS(SELECT 1 FROM deleted_experiments WHERE experiment_id=?)")
+        .bind(exp).fetch_one(&mut *tx).await? != 0 {
+        return Ok((ack, inventory_ack));
+    }
     for (mid, ver, observed, payload, v) in valid {
         let inventory = v["resources"].get("inventory");
         let mut stored_inventory = inventory.is_some();
@@ -282,6 +295,7 @@ async fn one(a: &App, s: &Source) -> Result<()> {
             failed = true;
             continue;
         };
+        if deleted(&a.db, exp).await? { continue; }
         let mut verified = BTreeSet::new();
         for v in versions {
             let Ok(ver) = version(v) else {
@@ -309,6 +323,7 @@ async fn one(a: &App, s: &Source) -> Result<()> {
     // Round-robin across experiments. Never restart at the first page merely
     // because a whole page was malformed or conflicted with existing history.
     while let Some(mut p) = pending.pop_front() {
+        if deleted(&a.db, p.exp).await? { continue; }
         match page(a, s, &mut p).await {
             Ok(rejected) => {
                 failed |= rejected;

@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, patch},
+    routing::{delete, get, patch, post},
 };
 use laravel::http::middleware::TrustHosts;
 use laravel::prelude::{Application, Router as LaravelRouter};
@@ -165,6 +165,7 @@ async fn experiments(State(a): State<App>) -> Api {
     let rows = sqlx::query(
         "SELECT d.experiment_id, d.version, d.payload->>'title' AS title, d.payload->>'description' AS description,
                 d.payload->'session' AS session,
+                EXISTS(SELECT 1 FROM archived_experiments x WHERE x.experiment_id=d.experiment_id) AS archived,
                 (SELECT m.payload->'datasets'->s.dataset
                  FROM snapshots s JOIN measurements m ON m.experiment_id=s.experiment_id AND m.id=s.id
                  WHERE s.experiment_id=d.experiment_id AND s.dataset IN ('trial-identity-v2','trial-identity')
@@ -209,7 +210,7 @@ async fn experiments(State(a): State<App>) -> Api {
         result.push(json!({
             "id":experiment_id,"version":r.get::<i64,_>("version"),
             "title":r.get::<String,_>("title"),"description":r.get::<Option<String>,_>("description"),"count":r.get::<i64,_>("count"),
-            "session":json_field("session")?,
+            "session":json_field("session")?, "archived":r.get::<i64,_>("archived")!=0,
             "trial_identity":json_field("trial_identity")?,
             "trial_summary":json_field("trial_summary")?,
             "rank_reference":json_field("rank_reference")?,
@@ -219,6 +220,94 @@ async fn experiments(State(a): State<App>) -> Api {
         }));
     }
     Ok(Json(json!({"experiments":result})))
+}
+
+// Payload estimates exclude SQLite indexes, page overhead and free pages.
+async fn maintenance_stats(State(a): State<App>) -> Api {
+    let mut tx = a.db.begin().await?;
+    let rows = sqlx::query("SELECT experiment_id, sum(bytes) AS bytes FROM (
+        SELECT experiment_id, length(CAST(payload AS BLOB)) AS bytes FROM measurements
+        UNION ALL SELECT experiment_id, length(CAST(payload AS BLOB)) FROM definitions
+        ) GROUP BY experiment_id")
+        .fetch_all(&mut *tx).await?;
+    let bytes = rows.into_iter().map(|r| (r.get::<String,_>("experiment_id"), r.get::<i64,_>("bytes")))
+        .collect::<std::collections::BTreeMap<_,_>>();
+    let database_bytes = sqlx::query_scalar::<_, i64>(
+        "SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()")
+        .fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"database_bytes":database_bytes,"experiment_bytes":bytes})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArchiveState {
+    archived: bool,
+}
+
+async fn change_history(a: App, id: String, session: bool, archive: Option<bool>) -> Api {
+    if !visualis_protocol::valid_id(&id) { return Err(bad("invalid ID")); }
+    let mut tx = a.db.begin_with("BEGIN IMMEDIATE").await?;
+    let ids = if session {
+        sqlx::query_scalar::<_, String>("SELECT DISTINCT experiment_id FROM definitions WHERE payload->>'$.session.id'=?")
+            .bind(&id).fetch_all(&mut *tx).await?
+    } else {
+        sqlx::query_scalar::<_, String>("SELECT DISTINCT experiment_id FROM definitions WHERE experiment_id=?")
+            .bind(&id).fetch_all(&mut *tx).await?
+    };
+    if ids.is_empty() { return Err(missing()); }
+    for exp in &ids {
+        if let Some(archived) = archive {
+            let sql = if archived { "INSERT OR IGNORE INTO archived_experiments VALUES(?)" }
+                else { "DELETE FROM archived_experiments WHERE experiment_id=?" };
+            sqlx::query(sql).bind(exp).execute(&mut *tx).await?;
+            continue;
+        }
+        // Sources retain definitions after ACK. Remember deleted identities to
+        // prevent the collector from recreating them, including in-flight pages.
+        sqlx::query("INSERT OR IGNORE INTO deleted_experiments VALUES(?)")
+            .bind(exp).execute(&mut *tx).await?;
+        for sql in [
+            "DELETE FROM archived_experiments WHERE experiment_id=?",
+            "DELETE FROM snapshots WHERE experiment_id=?",
+            "DELETE FROM history WHERE experiment_id=?",
+            "DELETE FROM measurements WHERE experiment_id=?",
+            "DELETE FROM definitions WHERE experiment_id=?",
+        ] {
+            sqlx::query(sql).bind(exp).execute(&mut *tx).await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(Json(match archive { Some(archived) => json!({"archived":archived,"ids":ids}), None => json!({"deleted":ids}) }))
+}
+
+async fn delete_experiment(State(a): State<App>, Path(id): Path<String>) -> Api {
+    change_history(a,id,false,None).await
+}
+
+async fn delete_session(State(a): State<App>, Path(id): Path<String>) -> Api {
+    change_history(a,id,true,None).await
+}
+
+async fn archive_experiment(State(a): State<App>, Path(id): Path<String>, Json(state): Json<ArchiveState>) -> Api {
+    change_history(a,id,false,Some(state.archived)).await
+}
+
+async fn archive_session(State(a): State<App>, Path(id): Path<String>, Json(state): Json<ArchiveState>) -> Api {
+    change_history(a,id,true,Some(state.archived)).await
+}
+
+async fn vacuum(State(a): State<App>, Json(_): Json<serde_json::Map<String, Value>>) -> Api {
+    static VACUUM: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = VACUUM.try_lock().map_err(|_| ApiError(StatusCode::CONFLICT, "VACUUM already running".into()))?;
+    let mut conn = a.db.acquire().await?;
+    let size = "SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()";
+    let before = sqlx::query_scalar::<_, i64>(size).fetch_one(&mut *conn).await?;
+    sqlx::query("PRAGMA temp_store=FILE").execute(&mut *conn).await?;
+    sqlx::query("VACUUM").execute(&mut *conn).await?;
+    let after = sqlx::query_scalar::<_, i64>(size).fetch_one(&mut *conn).await?;
+    let checkpoint = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)").fetch_one(&mut *conn).await?;
+    Ok(Json(json!({"before_bytes":before,"after_bytes":after,"checkpoint_complete":checkpoint.get::<i64,_>(0)==0})))
 }
 
 // Manual, credential-free refresh from one fixed public repository.
@@ -875,6 +964,10 @@ pub async fn router(a: App) -> Result<Router> {
             patch(set_enabled).put(edit_source).delete(remove_source),
         )
         .route("/api/v1/experiments", get(experiments))
+        .route("/api/v1/experiments/{id}", delete(delete_experiment).patch(archive_experiment))
+        .route("/api/v1/sessions/{id}", delete(delete_session).patch(archive_session))
+        .route("/api/v1/maintenance", get(maintenance_stats))
+        .route("/api/v1/maintenance/vacuum", post(vacuum))
         .route("/api/v1/rank-catalog", get(rank_catalog))
         .route("/api/v1/archives/{id}", get(archive))
         .route("/api/v1/exports/{id}", get(export))

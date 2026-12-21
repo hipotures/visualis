@@ -51,7 +51,7 @@ tr -d '\r' < "$work/response.headers" | grep -Fx "x-visualis-ui-revision: $revis
 curl -fsS "$server_url/" > "$work/home.html"
 grep -q 'data-shell="live"' "$work/home.html"
 curl -fsS "$server_url/assets/shell.js" > "$work/shell.js"
-grep -q 'tm-brand__mark' "$work/shell.js"
+grep -q 'visualis-brand-icon' "$work/shell.js"
 curl -fsS "$server_url/assets/shell.css" > "$work/shell.css"
 curl -fsS "$server_url/assets/favicon.svg" -o "$work/favicon.svg" -w "%{content_type}\n" | grep -Fx "image/svg+xml"
 cmp web/assets/favicon.svg "$work/favicon.svg"

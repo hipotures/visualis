@@ -97,11 +97,20 @@
 .visualis-table td:first-child {min-width:12rem}
 .visualis-table td {vertical-align:middle}
 .visualis-table td:last-child {text-align:right}
+.visualis-list-pagination {padding:var(--tm-space-2) var(--tm-panel-pad);border-top:var(--tm-bw-1) solid var(--tm-line-2)}
 .visualis-experiment-actions {width:1%;white-space:nowrap;text-align:right}
 .visualis-timestamp,.visualis-tensor-name {white-space:nowrap}
 .visualis-tensor-name {font-family:var(--tm-font-mono)}
 .visualis-session-controls {display:flex;align-items:center;gap:var(--tm-space-3);flex-wrap:wrap;margin-bottom:var(--tm-space-3)}
-.visualis-session-controls select {max-width:100%;width:auto}
+.visualis-session-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--tm-space-4);align-items:start}
+.visualis-session-layout .tm-panel {min-width:0}
+.visualis-session-toolbar {display:flex;gap:var(--tm-space-2);padding:var(--tm-space-2) var(--tm-panel-pad);flex-wrap:wrap}
+.visualis-session-toolbar input {flex:1;min-width:9rem}
+.visualis-session-list td:first-child {max-width:22rem}
+.visualis-session-list td:first-child button {white-space:normal;text-align:left;overflow-wrap:anywhere}
+.visualis-session-list tr[aria-selected="true"] {background:var(--tm-select-bg)}
+#session-detail-title {overflow-wrap:anywhere}
+@media(max-width:1050px){.visualis-session-layout {grid-template-columns:minmax(0,1fr)}}
 /* Column banding follows tensor columns through the header, references and results. */
 .visualis-session-matrix {overflow:auto;width:max-content;max-width:100%;margin-bottom:var(--tm-space-4)}
 .visualis-session-matrix table {width:max-content;min-width:0}
@@ -216,18 +225,31 @@
     <section id="page-sessions" aria-labelledby="sessions-title" hidden>
       <header class="tm-page-head visualis-page-head"><div class="tm-page-head__text"><h1 class="tm-page-title" id="sessions-title">Sessions</h1><p class="tm-subtitle">Research sessions group experiments. Compare verified results across subjects and algorithms; open a trial for its detailed dashboard.</p></div></header>
       <div class="visualis-session-controls">
-        <label class="tm-label" for="session-select">Session</label><select class="tm-select" id="session-select"></select>
         <button class="tm-btn" type="button" id="catalog-refresh">Refresh catalog</button>
-        <button class="tm-btn" type="button" id="session-export" disabled><svg class="tm-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8.5M4.5 7L8 10.5 11.5 7M2.5 13.5h11"/></svg> Export summary</button>
         <span class="tm-meta" id="catalog-state" role="status">Live catalog not loaded</span>
       </div>
-      <div class="visualis-empty" id="session-empty" hidden><h2>No sessions yet</h2><p>New session-aware producers will appear here. Earlier results remain in Experiments.</p><a class="tm-btn" href="#experiments">Open experiments</a></div>
-      <div id="session-detail"></div>
+      <div class="visualis-session-layout">
+        <section class="tm-panel">
+          <div class="tm-panel__head visualis-section-head"><h2>Sessions <span id="session-count" class="tm-meta"></span></h2></div>
+          <div class="visualis-session-toolbar">
+            <input id="session-search" type="search" class="tm-input" placeholder="Search sessions" aria-label="Search sessions">
+            <select id="session-status" class="tm-select" aria-label="Session status"><option value="">All statuses</option><option>Active</option><option>Completed</option><option>Idle</option><option>Archived</option><option>Partially archived</option></select>
+          </div>
+          <div id="session-table-wrap" class="visualis-table visualis-session-list"><table class="tm-table"><thead><tr><th>Session</th><th>Status</th><th class="tm-col-num">Experiments</th><th id="session-measurements-heading" class="tm-col-num" hidden>Measurements</th><th id="session-bytes-heading" class="tm-col-num" hidden>MiB</th><th class="visualis-experiment-actions">Actions</th></tr></thead><tbody id="session-list"></tbody></table></div>
+          <nav id="session-pagination" class="tm-pagination visualis-list-pagination" aria-label="Session pages" hidden></nav>
+          <p id="session-empty" class="tm-panel__body tm-meta" hidden>No matching sessions.</p>
+        </section>
+        <section class="tm-panel" id="session-detail-panel" hidden>
+          <div class="tm-panel__head visualis-section-head"><h2 id="session-detail-title"></h2><button class="tm-btn" type="button" id="session-export" disabled><svg class="tm-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8.5M4.5 7L8 10.5 11.5 7M2.5 13.5h11"/></svg> Export summary</button></div>
+          <div id="session-detail" class="tm-panel__body"></div>
+        </section>
+      </div>
     </section>
     <section id="page-experiments" aria-labelledby="experiments-title" hidden>
       <header class="tm-page-head visualis-page-head"><div class="tm-page-head__text"><h1 class="tm-page-title" id="experiments-title">Experiments</h1><p class="tm-subtitle">Browse collected experiments and open their dashboards. Archived results remain available when a source is removed.</p></div></header>
       <section class="tm-panel"><div class="tm-panel__head visualis-section-head"><h2>Experiment archive <span id="experiment-count" class="tm-meta"></span></h2><input id="experiment-search" type="search" class="tm-input visualis-search" placeholder="Search experiments" aria-label="Search experiments"></div>
-      <div id="experiment-table-wrap" class="visualis-table" hidden><table class="tm-table"><thead><tr><th>Experiment</th><th>Session</th><th>Tensor</th><th class="tm-col-num">Result</th><th class="tm-col-num">Target</th><th class="tm-col-num" title="Difference from the historical reference in the indicated ring">Δref</th><th>Last reported status</th><th class="tm-col-num">Measurements</th><th>First observation</th><th>Last observation</th><th>Definition</th><th class="visualis-experiment-actions"><span class="tm-meta">Actions</span></th></tr></thead><tbody id="experiment-list"></tbody></table></div>
+      <div id="experiment-table-wrap" class="visualis-table" hidden><table class="tm-table"><thead><tr><th>Experiment</th><th>Session</th><th>Tensor</th><th class="tm-col-num">Result</th><th class="tm-col-num">Target</th><th class="tm-col-num" title="Difference from the historical reference in the indicated ring">Δref</th><th>Last reported status</th><th class="tm-col-num">Measurements</th><th>First observation</th><th>Last observation</th><th>Definition</th><th id="maintenance-bytes-heading" class="tm-col-num" title="Stored JSON payload size, excluding database overhead" hidden>MiB</th><th class="visualis-experiment-actions"><span class="tm-meta">Actions</span></th></tr></thead><tbody id="experiment-list"></tbody></table></div>
+      <nav id="experiment-pagination" class="tm-pagination visualis-list-pagination" aria-label="Experiment pages" hidden></nav>
       <div id="experiment-empty" class="visualis-empty" hidden><h2 id="experiment-empty-title">No experiments yet</h2><p id="experiment-empty-note">Collected definitions and measurements will appear here.</p><a class="tm-btn" href="#sources">View sources</a></div>
       </section>
     </section>
