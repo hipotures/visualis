@@ -12,8 +12,13 @@ Pages uses the server's HTML, JavaScript, styles and renderer. The staging
 script replaces the entry module in the published HTML. The demo registers a
 service worker before importing the unchanged live application. The worker
 answers read requests under this deployment's relative API prefix from a
-single static JSON file. It rejects writes. The addresses shown in Sources
+single static JSON file. The initial addresses shown in Sources
 are fictional. They are never contacted. There is no live database or collector.
+
+Try adding, editing, disabling or removing sources. Use a dummy token of 32–256
+characters. The demo replaces the token before the app constructs the request.
+The worker never connects to entered URLs. Changes last only in worker memory
+for this tab and reset on reload or worker shutdown. Archives remain read-only.
 
 ## Data
 

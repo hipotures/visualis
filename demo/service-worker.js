@@ -35,11 +35,56 @@ function summary({definitions, measurements}) {
     measurement_count:measurements.length,dataset_definitions:datasets,snapshots,append};
 }
 
-async function serve(request, url) {
-  if (request.method !== 'GET') return Response.json({error:'Read-only demo'}, {status:405});
+// Worker memory only. A reload gets a new client ID and the original fixtures.
+const edits = new Map();
+const errorResponse = (status,error) => Response.json({error},{status});
+
+async function sources(request, clientId, initial, id) {
+  const {method} = request;
+  if (method === 'GET' && !id) return Response.json({sources:edits.get(clientId) ?? initial});
+  if (!clientId || !(id ? ['PUT','PATCH','DELETE'].includes(method) : method === 'POST')) {
+    return errorResponse(405,'Unsupported source operation');
+  }
+  const input = method === 'DELETE' ? {} : await request.json().catch(() => null);
+  if (!input || typeof input !== 'object') return errorResponse(400,'Invalid source settings');
+  const clients = await self.clients.matchAll();
+  for (const key of edits.keys()) {
+    if (!clients.some(client => client.id === key)) edits.delete(key);
+  }
+  const items = edits.get(clientId) ?? structuredClone(initial);
+  const source = items.find(item => item.id === id);
+  if (id && !source) return errorResponse(404,'Source not found');
+  if (method === 'DELETE') {
+    items.splice(items.indexOf(source),1);
+  } else if (method === 'PATCH') {
+    if (typeof input.enabled !== 'boolean') return errorResponse(400,'Expected enabled flag');
+    source.enabled = input.enabled;
+  } else {
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
+    if (!name || name.length > 128) return errorResponse(400,'Provide a name up to 128 characters');
+    let url;
+    try { url = new URL(input.url); } catch { return errorResponse(400,'Invalid source URL'); }
+    if (!['http:','https:'].includes(url.protocol) || url.username || url.password || url.href !== url.origin+'/') {
+      return errorResponse(400,'Use an HTTP or HTTPS origin without a path or credentials');
+    }
+    if (url.origin !== source?.url && !input.token) return errorResponse(400,'Enter a dummy token for a new URL');
+    if (items.some(item => item !== source && item.url === url.origin) || (!id && items.length >= 64)) {
+      return errorResponse(409,'Source already exists or limit of 64 reached');
+    }
+    const fields = {name,url:url.origin,last_success:null,last_error:null};
+    if (source) Object.assign(source,fields);
+    else items.push({id:crypto.randomUUID(),enabled:true,...fields});
+  }
+  edits.set(clientId,items);
+  return Response.json(id ? {ok:true} : {id:items.at(-1).id});
+}
+
+async function serve(request, url, clientId) {
   const data = await (loading ??= load().catch(error => { loading = null; throw error; }));
   const path = url.pathname.slice(api.pathname.length);
-  if (path === 'sources') return Response.json({sources:data.sources});
+  const match = /^sources(?:\/([a-zA-Z0-9_-]+))?$/.exec(path);
+  if (match) return sources(request,clientId,data.sources,match[1]);
+  if (request.method !== 'GET') return errorResponse(405,'Read-only archive');
   if (path === 'experiments') return Response.json({experiments:data.experiments});
   if (path === 'rank-catalog') return Response.json(data.catalog);
   for (const archive of data.archives) {
@@ -65,6 +110,6 @@ async function serve(request, url) {
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (url.origin === api.origin && url.pathname.startsWith(api.pathname)) {
-    event.respondWith(serve(event.request,url).catch(error => Response.json({error:error.message},{status:503})));
+    event.respondWith(serve(event.request,url,event.clientId).catch(error => Response.json({error:error.message},{status:503})));
   }
 });

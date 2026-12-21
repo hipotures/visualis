@@ -9,17 +9,17 @@ assert.doesNotMatch(read('index.html'), /src=".\/live\/app.js"/);
 assert.match(read('web/gallery/index.html'), /url=\.\.\/\.\.\//);
 const scope = 'https://example.org/visualis/';
 const handlers = {};
-const self = {registration:{scope},addEventListener(name,fn){handlers[name]=fn;}};
+const self = {clients:{matchAll:async()=>[{id:'tab'},{id:'other'}]},registration:{scope},addEventListener(name,fn){handlers[name]=fn;}};
 runInNewContext(read('service-worker.js'), {
-  self,URL,Response,
+  self,URL,Response,structuredClone,crypto,
   async fetch(path) {
     assert.equal(path,'./demo.json');
     return new Response(read('demo.json'));
   }
 });
-function request(path,method='GET') {
+function request(path,method='GET',body,clientId='tab') {
   let response;
-  handlers.fetch({request:{url:new URL(path,scope).href,method},respondWith(value){response=value;}});
+  handlers.fetch({clientId,request:new Request(new URL(path,scope),{method,body:JSON.stringify(body)}),respondWith(value){response=value;}});
   return response;
 }
 async function get(path) {
@@ -31,7 +31,7 @@ assert.equal(request('/api/v1/sources'),undefined);
 assert.equal(request('https://other.example/visualis/api/v1/sources'),undefined);
 assert.equal(request('live/app.js'),undefined);
 for(const method of ['POST','PUT','PATCH','DELETE']){
-  assert.equal((await request('api/v1/sources',method)).status,405);
+  assert.equal((await request('api/v1/experiments',method)).status,405);
 }
 assert.equal((await request('api/v1/unknown')).status,404);
 const {sources} = await get('sources');
@@ -40,6 +40,28 @@ for(const source of sources) {
   assert.match(source.url,/^http:\/\/192\.168\.50\.1[123]:8790$/);
   assert(!('token' in source));
 }
+const input = {name:'Test',url:'http://192.168.50.14:8790',token:'x'.repeat(32)};
+const write = (method,id,body) => request('api/v1/sources'+(id?'/'+id:''),method,body);
+assert.equal((await write('POST','',{...input,token:null})).status,400);
+assert.equal((await write('POST','',{...input,url:'https://user:pass@example.org'})).status,400);
+const {id} = await (await write('POST','',input)).json();
+assert.ok(id);
+assert.equal((await write('POST','',input)).status,409);
+assert.equal((await write('PUT',id,{name:'Edited',url:input.url})).status,200);
+assert.equal((await write('PUT',id,{name:'Edited',url:'https://example.org'})).status,400);
+assert.equal((await write('PATCH',id,{enabled:false})).status,200);
+const edited = (await get('sources')).sources;
+assert.equal(edited.length,4);
+assert.equal(edited.at(-1).name,'Edited');
+assert.equal(edited.at(-1).enabled,false);
+assert(!JSON.stringify(edited).includes(input.token));
+const other = await request('api/v1/sources','GET',undefined,'other');
+assert.deepEqual((await other.json()).sources,sources);
+assert.equal((await write('PATCH',id,{enabled:true})).status,200);
+assert.equal((await get('sources')).sources.at(-1).enabled,true);
+assert.equal((await write('DELETE',id)).status,200);
+assert.deepEqual((await get('sources')).sources,sources);
+assert.equal((await write('PATCH',id,{enabled:false})).status,404);
 const {experiments} = await get('experiments');
 assert.equal(new Set(experiments.map(x=>x.id)).size,15);
 assert.equal(experiments.length,15);
@@ -63,4 +85,4 @@ for(const item of experiments){
   assert.equal(progress.at(-1).rank,result.best_rank);
   assert(archive.definitions[0].widgets.filter(w=>w.kind==='chart').length>=2);
 }
-console.log('PASS: shared frontend, API scope, read-only replay, sources, sessions and 15 archives');
+console.log('PASS: shared frontend, API scope, source edits and isolation, sources, sessions and 15 archives');

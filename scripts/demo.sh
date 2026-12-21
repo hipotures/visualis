@@ -9,7 +9,7 @@ cp web/live/app.js "$site/live/"
 cp demo/{register,service-worker}.js "$site/"
 sed -e '/name="visualis-ui-revision"/d' \
     -e 's|src="./live/app.js"|src="./register.js"|' \
-    -e '/^<\/head>/i <style>@media(max-width:480px){.tm-topbar .tm-badge{display:none}}#new-source,#empty-source,#empty-add-source,#source-editor,#sources .visualis-controls{display:none!important}</style>' \
+    -e '/^<\/head>/i <style>@media(max-width:480px){.tm-topbar .tm-badge{display:none}}</style>' \
     web/live/index.html > "$site/index.html"
 grep -q 'src="./register.js"' "$site/index.html"
 echo '<meta http-equiv="refresh" content="0;url=../../">' > "$site/web/gallery/index.html"
