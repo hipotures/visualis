@@ -509,10 +509,25 @@ function sessionBytes(session){
   const sizes=session.items.map(item=>maintenanceStats?.experiment_bytes[item.id]);
   return sizes.every(Number.isFinite)?sizes.reduce((sum,n)=>sum+n,0):null;
 }
+function sessionStart(session){
+  const starts=session.items.map(item=>item.started).filter(Number.isFinite);
+  return starts.length?Math.min(...starts):null;
+}
+function sessionDateCell(session){
+  const started=sessionStart(session);
+  if(started===null)return el('td','—','visualis-timestamp');
+  const date=new Intl.DateTimeFormat('en-GB',{
+    day:'2-digit',month:'short',year:'2-digit',timeZone:document.documentElement.dataset.visualisTimeZone||'UTC'
+  }).format(started);
+  const cell=el('td',date,'visualis-timestamp');
+  cell.title=formatTime(started,undefined,false,true);
+  return cell;
+}
 function sessionSortValue(session,key){
   switch(key){
     case 'session':return session.title;
     case 'status':return sessionStatus(session);
+    case 'started':return sessionStart(session);
     case 'experiments':return session.items.length;
     case 'count':return session.items.reduce((sum,item)=>sum+item.count,0);
     case 'bytes':return sessionBytes(session);
@@ -561,7 +576,7 @@ function renderSessionList(sessions){
     status.append(el('span',state,'tm-badge tm-badge--'+(['Active','Completed'].includes(state)?'success':'pending')));
     const controls=el('td','','visualis-experiment-actions');
     controls.append(archiveToggle('session',session));
-    row.append(name,status,el('td',number.format(session.items.length),'tm-num'));
+    row.append(name,status,sessionDateCell(session),el('td',number.format(session.items.length),'tm-num'));
     if(maintenance){
       const bytes=sessionBytes(session);
       row.append(el('td',number.format(session.items.reduce((sum,item)=>sum+item.count,0)),'tm-num'),el('td',mib(bytes),'tm-num'));
@@ -1164,6 +1179,7 @@ document.addEventListener('visualis:timezonechange', () => {
   }
   renderExperiments();
   showCatalogState();
+  if(currentPage==='sessions')renderSessions();
   sourceSignature = '';
   sources(sourceItems);
 });

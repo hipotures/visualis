@@ -112,6 +112,7 @@ assert.match(liveHtml,/data-sort="bytes"[^>]*id="maintenance-bytes-heading"/);
 assert.match(source,/JSON.stringify\(\[page,size,total\]\)/);
 assert.match(source,/localStorage.setItem\('visualis-maintenance',String\(maintenance\)\)/);
 assert.match(liveHtml,/id="session-pagination"/);
+assert.match(liveHtml,/data-sort="started" title="Date of the first observation in the session">Date/);
 assert.match(liveHtml,/id="session-search"/);
 assert.doesNotMatch(liveHtml,/id="session-select"/);
 assert.match(source,/window.addEventListener\('resize',\(\)=>requestAnimationFrame\(fitVisiblePage\)\)/);
