@@ -20,6 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: sh scripts/sync-brand.sh --check
       - run: bash scripts/demo.sh
       - run: node tests/renderer/check-demo.mjs
       - uses: actions/configure-pages@v5

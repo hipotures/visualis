@@ -17,7 +17,7 @@ function navItem({url,label,current,view,count}) {
 const list=mode==='live'?pages:[{url:'./',label:'Dashboard examples',current:true}];
 const section=mode==='live'?'Workspace':'Dashboards';
 document.getElementById('topbar').innerHTML=`
-  <a class="tm-brand" href="${mode==='live'?'#dashboard':'./'}"><img class="visualis-brand-icon" src="./assets/favicon.svg" alt="" width="24" height="24"><span class="brand-text">Visualis</span></a>
+  <a class="tm-brand" href="${mode==='live'?'#dashboard':'./'}"><span class="visualis-brand-icon" aria-hidden="true"></span><span class="brand-text">Visualis</span></a>
   <span class="visualis-shell-spacer"></span>
   ${mode==='live'?'<select id="range" class="tm-select tm-input--sm visualis-global-range" aria-label="Chart time window" title="Chart time window"><option value="15">15m</option><option value="60">1h</option><option value="360" selected>6h</option><option value="1440">24h</option><option value="0">All</option></select>':''}
   <fieldset class="tm-segmented tm-segmented--sm${mode==='live'?'':' hide-sm'}" id="themes" aria-label="Theme"><legend class="tm-sr-only">Theme</legend>

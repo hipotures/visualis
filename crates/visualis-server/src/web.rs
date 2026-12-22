@@ -18,6 +18,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::Ordering;
 
 const FAVICON: &[u8] = include_bytes!("../../../web/assets/favicon.svg");
+const LOGO: &[u8] = include_bytes!("../../../web/assets/logo.svg");
 const LIVE_HTML: &str = include_str!("../../../web/live/index.html");
 static UI_REVISION: LazyLock<String> = LazyLock::new(|| {
     let mut revision = DefaultHasher::new();
@@ -27,6 +28,7 @@ static UI_REVISION: LazyLock<String> = LazyLock::new(|| {
         include_bytes!("../../../web/assets/shell.js").as_slice(),
         include_bytes!("../../../web/assets/shell.css").as_slice(),
         FAVICON,
+        LOGO,
         include_bytes!("../../../web/renderer/renderer.js").as_slice(),
         include_bytes!("../../../web/renderer/renderer.css").as_slice(),
         include_bytes!("../../../web/vendor/echarts.min.js").as_slice(),
@@ -785,6 +787,9 @@ async fn live_js() -> Response {
 async fn favicon() -> Response {
     asset(FAVICON, "image/svg+xml")
 }
+async fn logo() -> Response {
+    asset(LOGO, "image/svg+xml")
+}
 async fn shell_js() -> Response {
     asset(
         include_bytes!("../../../web/assets/shell.js"),
@@ -948,6 +953,7 @@ pub async fn router(a: App) -> Result<Router> {
         .route("/", get(home))
         .route("/live/app.js", get(live_js))
         .route("/assets/favicon.svg", get(favicon))
+        .route("/assets/logo.svg", get(logo))
         .route("/assets/shell.js", get(shell_js))
         .route("/assets/shell.css", get(shell_css))
         .route("/renderer/renderer.js", get(renderer_js))

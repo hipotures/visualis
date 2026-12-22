@@ -17,4 +17,4 @@ body{overflow-x:clip;background:var(--tm-canvas);color:var(--tm-text)}
 body[data-shell="live"] .visualis-global-range {width:auto;flex:none;min-width:3.75rem;max-width:5rem}
 @media(max-width:560px){body[data-shell="live"] .tm-topbar {gap:.35rem;padding-inline:.35rem}body[data-shell="live"] .visualis-shell-spacer {min-width:0}body[data-shell="live"] .visualis-global-range {min-width:3.4rem;max-width:4.25rem;padding-inline-start:.35rem}}
 
-.visualis-brand-icon{width:1.75rem;height:1.75rem;flex:none}
+.visualis-brand-icon{width:1.75rem;height:1.75rem;flex:none;background:var(--tm-success);mask:url(logo.svg) center/contain no-repeat}
