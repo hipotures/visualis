@@ -2,15 +2,23 @@
 
 RAPL_RULE := /etc/udev/rules.d/99-rapl-read.rules
 RAPL_GROUP ?= $(shell id -gn "$${SUDO_USER:-$$USER}")
+RAPL_ENERGY := /sys/class/powercap/intel-rapl:0/energy_uj
 
 install:
 	git pull --ff-only
-	$(MAKE) install-local
+	$(MAKE) install-local $(if $(filter 1,$(FORCE_RAPL_UDEV)),FORCE_RAPL_UDEV=1)
 
 install-local:
 	bash scripts/install.sh $(if $(BIND),--bind "$(BIND)") $(if $(filter 1,$(NO_LINGER)),--no-linger)
-	@if [ -e /sys/class/powercap/intel-rapl:0/energy_uj ] && [ ! -r /sys/class/powercap/intel-rapl:0/energy_uj ]; then \
-		echo "Hint: run 'make install-rapl-udev' to enable CPU power (PkgWatt/CorWatt) telemetry."; \
+	@if [ "$(FORCE_RAPL_UDEV)" = "1" ]; then \
+		$(MAKE) install-rapl-udev; \
+	elif [ -e "$(RAPL_ENERGY)" ] && [ ! -r "$(RAPL_ENERGY)" ]; then \
+		if [ -t 0 ] && command -v sudo >/dev/null 2>&1; then \
+			echo "RAPL energy_uj is not readable; installing $(RAPL_RULE) (requires sudo once)..."; \
+			$(MAKE) install-rapl-udev || echo "Hint: run 'make install-rapl-udev' to enable CPU power (PkgWatt/CorWatt) telemetry."; \
+		else \
+			echo "Hint: run 'make install-rapl-udev' to enable CPU power (PkgWatt/CorWatt) telemetry."; \
+		fi; \
 	fi
 
 install-rapl-udev:

@@ -27,8 +27,10 @@ visualis sandbox --secs 30 --interval-ms 1000
 visualis validate definition.json measurement.json
 ```
 
-Run `make install-rapl-udev` once on Linux hosts to grant read access to
-`powercap` RAPL `energy_uj` for CPU `PkgWatt`/`CorWatt` telemetry without
-running `visualis-source` as root.
+On interactive Linux hosts, `make install` installs the `powercap` RAPL udev
+rule once (via `sudo`) if `/sys/class/powercap/intel-rapl:0/energy_uj` is not
+yet readable, and skips it on subsequent runs. In non-interactive environments
+it stays rootless and prints a hint. To force reinstalling the rule, run
+`make install FORCE_RAPL_UDEV=1` or `make install-rapl-udev`.
 
 See the [source installation instructions](../crates/visualis-source/README.md#install-on-a-compute-host).
