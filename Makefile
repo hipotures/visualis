@@ -1,4 +1,4 @@
-.PHONY: install install-local install-rapl-udev doctor skill
+.PHONY: install install-local install-rapl-udev doctor skill help
 
 RAPL_RULE := /etc/udev/rules.d/99-rapl-read.rules
 RAPL_GROUP ?= $(shell id -gn "$${SUDO_USER:-$$USER}")
@@ -33,3 +33,16 @@ doctor:
 
 skill:
 	@cat skills/visualis/SKILL.md
+
+help:
+	@echo "Targets:"
+	@echo "  make install              Pull updates, install/restart source, auto-install RAPL rule if missing"
+	@echo "  make install-local        Same as install, without git pull"
+	@echo "  make install-rapl-udev    Install or reinstall $(RAPL_RULE) (uses sudo)"
+	@echo "  make doctor               Run visualis doctor"
+	@echo "  make skill                Print the bundled producer skill"
+	@echo ""
+	@echo "Options (for install / install-local):"
+	@echo "  BIND=IP:PORT              First-install listener address"
+	@echo "  NO_LINGER=1               Skip loginctl enable-linger"
+	@echo "  FORCE_RAPL_UDEV=1         Force reinstall of the RAPL udev rule"
