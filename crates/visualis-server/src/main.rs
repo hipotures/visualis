@@ -23,7 +23,7 @@ struct Settings {
     require_persistence: bool,
     #[arg(long, env = "VISUALIS_BIND", default_value = "127.0.0.1:8080")]
     bind: std::net::SocketAddr,
-    #[arg(long, env = "VISUALIS_POLL_SECONDS", default_value_t = 5)]
+    #[arg(long, env = "VISUALIS_POLL_SECONDS", default_value_t = 10)]
     poll_seconds: u64,
     #[arg(long, env = "HOMESTACK_HEARTBEAT_SECONDS", default_value_t = 60)]
     heartbeat_seconds: u64,
