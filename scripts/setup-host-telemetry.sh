@@ -30,12 +30,13 @@ if (( ! do_rapl && ! do_resctrl )); then
 fi
 
 if (( do_rapl )); then
-    rule_line="ACTION==\"add|change\", SUBSYSTEM==\"powercap\", KERNEL==\"intel-rapl:*\", RUN+=\"/bin/sh -c 'chgrp ${group} /sys%p/energy_uj && chmod 0440 /sys%p/energy_uj'\""
+    rule_text="# Managed by Visualis (scripts/setup-host-telemetry.sh)
+ACTION==\"add|change\", SUBSYSTEM==\"powercap\", KERNEL==\"intel-rapl:*\", RUN+=\"/bin/sh -c 'chgrp ${group} /sys%p/energy_uj && chmod 0440 /sys%p/energy_uj'\""
     if (( dry_run )); then
-        printf '[dry-run] write %s:\n%s\n' "$rapl_rule" "$rule_line"
+        printf '[dry-run] write %s:\n%s\n' "$rapl_rule" "$rule_text"
         echo '[dry-run] udevadm control --reload-rules && udevadm trigger --subsystem-match=powercap --action=change && udevadm settle'
     else
-        printf '%s\n' "$rule_line" > "$rapl_rule"
+        printf '%s\n' "$rule_text" > "$rapl_rule"
         udevadm control --reload-rules
         udevadm trigger --subsystem-match=powercap --action=change
         udevadm settle
