@@ -158,6 +158,37 @@ assert.equal(ctx.runProgress({...host,id:'ats-stale'},1921001).live,false);
 assert.equal(ctx.runProgress({...ats,budget_state:[budgetState]},900000).elapsed,240);
 assert.equal(ctx.runProgress({...host,latest:100000000},100001000).live,true);
 
+// Universal definition-level run metadata (no trial-identity or summary required).
+const genericRun={id:'sortnet-marathon-x',status:'running',started:0,latest:100000,run:{budget_s:7200,cadence_s:5}};
+assert.equal(ctx.freshness(genericRun,115000).state,'complete');
+assert.equal(ctx.freshness(genericRun,120000).state,'complete');
+assert.equal(ctx.freshness(genericRun,120001).state,'warning');
+assert.equal(ctx.freshness(genericRun,150000).state,'warning');
+assert.equal(ctx.freshness(genericRun,150001).state,'error');
+assert.equal(ctx.hasRecentReport(genericRun,150000),true);
+assert.equal(ctx.hasRecentReport(genericRun,150001),false);
+assert.equal(ctx.statusInfo(genericRun,115000)[1],'success');
+assert.equal(ctx.statusInfo(genericRun,120001)[0],'Running · data delayed');
+assert.equal(ctx.statusInfo(genericRun,150001)[0],'Running · data stale');
+const genericProgress=ctx.runProgress(genericRun,110000);
+assert.equal(genericProgress.elapsed,110);
+assert.equal(genericProgress.budget,7200);
+assert.equal(genericProgress.reportedWall,false);
+assert.equal(genericProgress.ratio,110/7200);
+assert.equal(ctx.runProgress(genericRun,200000).elapsed,100);
+assert.equal(ctx.runProgress(genericRun,200000).ratio,100/7200);
+const budgetOnly={id:'generic-budget',status:'running',started:0,latest:100000,run:{budget_s:200}};
+assert.equal(ctx.freshness(budgetOnly,105000).state,'none');
+assert.equal(ctx.runProgress(budgetOnly,110000).ratio,110/200);
+assert.equal(ctx.hasRecentReport(budgetOnly,190000),true);
+assert.equal(ctx.hasRecentReport(budgetOnly,190001),false);
+const cadenceOnly={id:'generic-cadence',status:'running',started:0,latest:100000,run:{cadence_s:60}};
+assert.equal(ctx.freshness(cadenceOnly,220000).state,'complete');
+assert.equal(ctx.freshness(cadenceOnly,220001).state,'warning');
+assert.equal(ctx.freshness(cadenceOnly,340000).state,'warning');
+assert.equal(ctx.freshness(cadenceOnly,340001).state,'error');
+assert.equal(ctx.runProgress(cadenceOnly,110000).ratio,null);
+
 assert.match(liveHtml,/grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
 assert.match(liveHtml,/id="session-export"/);
 assert.match(liveHtml,/<th data-sort="result" class="tm-col-num"[^>]*>Result<\/th><th data-sort="target" class="tm-col-num">Target<\/th>/);

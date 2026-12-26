@@ -62,7 +62,7 @@ api settings | jq -e '.poll_seconds==10'
 api settings -X PATCH -H 'Content-Type: application/json' --data '{"poll_seconds":1}' | jq -e '.poll_seconds==1'
 
 # Six hours at a 30 s cadence, already published when the source starts.
-jq '.session={id:"session-preflight",title:"Planned session",group_id:"group-preflight",group_title:"Screening",planned_trials:24}' \
+jq '.session={id:"session-preflight",title:"Planned session",group_id:"group-preflight",group_title:"Screening",planned_trials:24} | .run={budget_s:21600,cadence_s:30}' \
   protocol/examples/demo-tensor/definition.json > "$work/spool/demo-tensor/definitions/00000001.json"
 jq -c 'range(720) as $i | ((1735689600 + 30*$i) | strftime("%Y-%m-%dT%H:%M:%S.000Z")) as $time
   | .observed_at=$time | .datasets.progress[0].time=$time | .measurement_id="m\($i)"
@@ -84,7 +84,7 @@ check_data() {
   api settings | jq -e '.poll_seconds==1'
   api sources | jq -e '.sources[0].name=="Load test"'
   api archives/demo-tensor | jq -e '(.measurements|length)==720 and (.definitions|length)==1'
-  api experiments | jq -e 'any(.experiments[]; .id=="demo-tensor" and .session.id=="session-preflight" and .session.planned_trials==24)'
+  api experiments | jq -e 'any(.experiments[]; .id=="demo-tensor" and .session.id=="session-preflight" and .session.planned_trials==24 and .run.budget_s==21600 and .run.cadence_s==30)'
 }
 check_data
 "$oci" stop "$source_id" >/dev/null; "$oci" rm "$source_id" >/dev/null

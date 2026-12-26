@@ -52,6 +52,15 @@ additional cross-reference and semantic constraints.
   session. The browser uses it as the fixed progress denominator; absent the
   field, it uses existing campaign plans or registered trials. The list still
   contains only observed experiments; an idle session is not necessarily finished.
+* Optional `run` metadata declares execution expectations for any producer,
+  without requiring campaign-specific snapshot datasets:
+  `{"budget_s":7200,"cadence_s":5}`.
+  At least one field must be present. Both are finite positive JSON numbers:
+  `budget_s` (at most 315,360,000 s) is the planned wall-time budget displayed
+  alongside elapsed time with a progress bar, and `cadence_s` (at most 86,400 s)
+  is the expected measurement interval used for live freshness indicators
+  (delayed after `max(2*cadence, cadence+15s)`, stale after
+  `max(4*cadence, cadence+45s)`). It is immutable across definition versions.
 * Versions are positive, monotonically increasing integers. A measurement points
   to its exact definition version. Never replace a definition under the same
   version. A version change may alter layout without changing data.

@@ -76,8 +76,7 @@ function ageText(ms) {
   const h = Math.floor(s/3600), m = Math.floor(s%3600/60);
   return h ? h+'h '+m+'m '+s%60+'s' : m ? m+'m '+s%60+'s' : s+'s';
 }
-// Trial-aware producers report roughly every 30 s. Allow two intervals plus
-// collector latency before treating data as delayed; age is not liveness.
+// Legacy trial-aware producers emit roughly every 30 s without declaring run.cadence_s.
 function isTrialTelemetry(experiment){
   return Boolean(
     experiment?.trial_identity?.length||
@@ -87,14 +86,26 @@ function isTrialTelemetry(experiment){
     String(experiment?.id||'').startsWith('ats-')
   );
 }
+function expectedCadenceMs(experiment){
+  const declared=experiment?.run?.cadence_s;
+  if(Number.isFinite(declared)&&declared>0)return declared*1000;
+  return isTrialTelemetry(experiment)?30000:null;
+}
+function freshnessThresholds(experiment){
+  const cadence=expectedCadenceMs(experiment);
+  if(cadence==null)return null;
+  // Preserve 60s/120s for 30s producers while leaving headroom for default 10s polling on fast cadences.
+  return {delayed:Math.max(cadence*2,cadence+15000),stale:Math.max(cadence*4,cadence+45000)};
+}
 function freshness(experiment,now=Date.now()){
   const latest=experiment?.latest;
   if(!Number.isFinite(latest))return {state:'pending',label:'Waiting for data',age:null};
   const age=Math.max(0,now-latest);
   if(experiment.status!=='running')return {state:'none',label:'Last sample',age};
-  if(!isTrialTelemetry(experiment))return {state:'none',label:'Last sample',age};
-  if(age>120000)return {state:'error',label:'Data stale',age};
-  if(age>60000)return {state:'warning',label:'Data delayed',age};
+  const limits=freshnessThresholds(experiment);
+  if(!limits)return {state:'none',label:'Last sample',age};
+  if(age>limits.stale)return {state:'error',label:'Data stale',age};
+  if(age>limits.delayed)return {state:'warning',label:'Data delayed',age};
   return {state:'complete',label:'Data fresh',age};
 }
 // The producer assigns disjoint slot ranges before search. Merge ranges
@@ -154,7 +165,7 @@ function budgetControl(experiment){
 // A stale running report is not evidence that the process is still alive.
 function hasRecentReport(experiment,now=Date.now()){
   if(experiment?.status!=='running'||!Number.isFinite(experiment.latest))return false;
-  const limit=isTrialTelemetry(experiment)?120000:staleAfterMs;
+  const limit=freshnessThresholds(experiment)?.stale??staleAfterMs;
   return now-experiment.latest<=limit;
 }
 function runProgress(experiment,now=Date.now()){
@@ -164,18 +175,20 @@ function runProgress(experiment,now=Date.now()){
   const elapsed=Math.max(0,(live?now:experiment.latest)-experiment.started)/1000;
   const identity=experiment.trial_identity?.[0];
   const single=experiment.trial_identity?.length===1&&typeof identity?.policies==='string'&&identity.policies.split(',').filter(p=>p.trim()).length===1;
-  const budget=single&&Number.isFinite(identity.budget_s)&&identity.budget_s>0?identity.budget_s:null;
-  // Use measured trial wall time for the meter, not a guessed process start.
+  const declaredBudget=Number.isFinite(experiment.run?.budget_s)&&experiment.run.budget_s>0?experiment.run.budget_s:null;
+  const budget=declaredBudget??(single&&Number.isFinite(identity.budget_s)&&identity.budget_s>0?identity.budget_s:null);
+  // Prefer measured trial wall time when available; otherwise use elapsed time for explicit run.budget_s.
   const row=single?rankRows(experiment).find(r=>r.policy===identity.policies.trim()):null;
-  const reported=Number.isFinite(row?.wall_s)&&row.wall_s>=0?row.wall_s:null;
+  const reportedWall=Number.isFinite(row?.wall_s)&&row.wall_s>=0?row.wall_s:null;
+  const reported=reportedWall??(declaredBudget!=null?elapsed:null);
   const control=budgetControl(experiment);
   if(control&&control.mode!=='fixed'){
     const extending=control.elapsed_s>=control.minimum_s;
     const stagnation=Number.isFinite(control.stagnation_limit_s)&&control.stagnation_limit_s>0?control.stagnation_limit_s:null;
-    return {elapsed:live?elapsed:control.elapsed_s,budget:control.minimum_s,reported:control.elapsed_s,running,live,control,extending,
+    return {elapsed:live?elapsed:control.elapsed_s,budget:control.minimum_s,reported:control.elapsed_s,reportedWall:true,running,live,control,extending,
       ratio:extending?(stagnation!=null?Math.min(1,control.stagnation_s/stagnation):null):Math.min(1,control.elapsed_s/control.minimum_s)};
   }
-  return {elapsed,budget,reported,running,live,ratio:budget!=null&&reported!=null?Math.min(1,reported/budget):null};
+  return {elapsed,budget,reported,reportedWall:reportedWall!=null,running,live,ratio:budget!=null&&reported!=null?Math.min(1,reported/budget):null};
 }
 function statusInfo(experiment, now = Date.now()) {
   if (!experiment || experiment.latest == null) return ['Waiting for first measurement','pending'];
@@ -183,7 +196,7 @@ function statusInfo(experiment, now = Date.now()) {
     const f=freshness(experiment,now);
     if(f.state==='error')return ['Running · data stale','danger'];
     if(f.state==='warning')return ['Running · data delayed','pending'];
-    return !isTrialTelemetry(experiment)&&now-experiment.latest>staleAfterMs
+    return !freshnessThresholds(experiment)&&now-experiment.latest>staleAfterMs
       ? ['Running · no recent data','pending'] : ['Running','success'];
   }
   if (experiment.status === 'completed') return ['Completed','success'];
@@ -375,7 +388,7 @@ function showObservation(experiment, loading = false) {
       meter.value=progress.ratio;
       meter.title=extending
         ?'Reported stagnation '+ageText(control.stagnation_s*1000)+' / '+ageText(control.stagnation_limit_s*1000)
-        :'Reported trial wall time '+ageText(progress.reported*1000)+' / '+ageText(progress.budget*1000);
+        :(progress.reportedWall?'Reported trial wall time ':'Elapsed time ')+ageText(progress.reported*1000)+' / '+ageText(progress.budget*1000);
       meter.setAttribute('aria-label',meter.title);
     }
     meter.dataset.mode=extending?'stagnation':'minimum';

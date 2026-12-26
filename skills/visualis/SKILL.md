@@ -26,6 +26,10 @@ Do not guess a protocol or invent fields.
    dimension IDs, exact units, types, domains, bounds and quantization when known.
    Do not invent bounds. Use exact strings plus an explicitly approximate view
    dimension for large integers/high precision values. Decide append vs snapshot.
+   Set optional immutable `run` metadata when known (e.g.
+   `"run": {"budget_s": 7200, "cadence_s": 5}`) so the central dashboard can
+   display the wall-time budget/progress bar and live freshness status for any
+   producer without relying on legacy `trial-identity`/`summary` datasets.
 4. Define panels and widgets in the definition. Use standard ECharts 6.1.0
    option JSON, not a bespoke visualization language. Map every series with
    datasetIndex and encode. Use independent axes for unlike units, proper

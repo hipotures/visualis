@@ -265,7 +265,7 @@ pub fn validate_definition(v: &Value) -> Result<()> {
             "widgets",
             "layout",
         ],
-        &["description", "session"],
+        &["description", "session", "run"],
     )?;
     ensure!(
         v["protocol_version"].as_u64() == Some(VERSION),
@@ -285,6 +285,18 @@ pub fn validate_definition(v: &Value) -> Result<()> {
         }
         if let Some(total)=session.get("planned_trials") {
             ensure!(total.as_u64().is_some_and(|n|(1..=1_000_000).contains(&n)), "invalid session planned trials");
+        }
+    }
+    if let Some(run) = v.get("run") {
+        let fields = object(run, &[], &["budget_s", "cadence_s"])?;
+        ensure!(!fields.is_empty(), "empty run metadata");
+        if let Some(budget) = run.get("budget_s") {
+            let n = finite(budget)?;
+            ensure!(n > 0.0 && n <= 315_360_000.0, "invalid run budget_s");
+        }
+        if let Some(cadence) = run.get("cadence_s") {
+            let n = finite(cadence)?;
+            ensure!(n > 0.0 && n <= 86_400.0, "invalid run cadence_s");
         }
     }
     let datasets = named(&v["datasets"])?;
@@ -425,6 +437,7 @@ pub fn compatible(a: &Value, b: &Value) -> Result<()> {
         "experiment identity mismatch"
     );
     ensure!(a.get("session")==b.get("session"), "session membership changed");
+    ensure!(a.get("run")==b.get("run"), "run metadata changed");
     let left = named(&a["datasets"])?;
     let right = named(&b["datasets"])?;
     for (id, x) in left {
@@ -706,6 +719,40 @@ mod tests {
         for invalid in [serde_json::json!(0),serde_json::json!(-1),serde_json::json!(1.5),serde_json::json!(1000001),serde_json::json!("24"),Value::Null] {
             next["session"]["planned_trials"]=invalid;
             assert!(validate_definition(&next).is_err());
+        }
+    }
+    #[test]
+    fn optional_run_metadata_is_validated_and_immutable() {
+        let mut d:Value=serde_json::from_str(include_str!("../../../protocol/examples/demo-tensor/definition.json")).unwrap();
+        let old=d.clone();
+        d["run"]=serde_json::json!({"budget_s":7200,"cadence_s":5.0});
+        validate_definition(&d).unwrap();
+        assert!(compatible(&old,&d).is_err());
+        let mut next=d.clone();next["version"]=serde_json::json!(2);
+        assert!(compatible(&d,&next).is_ok());
+        next["run"]["budget_s"]=serde_json::json!(3600);
+        assert!(compatible(&d,&next).is_err());
+        for only in [serde_json::json!({"budget_s":180}),serde_json::json!({"cadence_s":30})] {
+            let mut single=old.clone();
+            single["run"]=only;
+            validate_definition(&single).unwrap();
+        }
+        for invalid in [
+            serde_json::json!({}),
+            serde_json::json!({"budget_s":0}),
+            serde_json::json!({"budget_s":-10}),
+            serde_json::json!({"budget_s":315_360_001}),
+            serde_json::json!({"budget_s":"7200"}),
+            serde_json::json!({"cadence_s":0}),
+            serde_json::json!({"cadence_s":-1}),
+            serde_json::json!({"cadence_s":86_401}),
+            serde_json::json!({"cadence_s":"5"}),
+            serde_json::json!({"unknown":1}),
+            Value::Null,
+        ] {
+            let mut bad=old.clone();
+            bad["run"]=invalid;
+            assert!(validate_definition(&bad).is_err());
         }
     }
     #[test]

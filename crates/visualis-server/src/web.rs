@@ -192,6 +192,7 @@ async fn experiments(State(a): State<App>) -> Api {
     let rows = sqlx::query(
         "SELECT d.experiment_id, d.version, d.payload->>'title' AS title, d.payload->>'description' AS description,
                 d.payload->'session' AS session,
+                d.payload->'run' AS run,
                 EXISTS(SELECT 1 FROM archived_experiments x WHERE x.experiment_id=d.experiment_id) AS archived,
                 (SELECT m.payload->'datasets'->s.dataset
                  FROM snapshots s JOIN measurements m ON m.experiment_id=s.experiment_id AND m.id=s.id
@@ -237,7 +238,7 @@ async fn experiments(State(a): State<App>) -> Api {
         result.push(json!({
             "id":experiment_id,"version":r.get::<i64,_>("version"),
             "title":r.get::<String,_>("title"),"description":r.get::<Option<String>,_>("description"),"count":r.get::<i64,_>("count"),
-            "session":json_field("session")?, "archived":r.get::<i64,_>("archived")!=0,
+            "session":json_field("session")?, "run":json_field("run")?, "archived":r.get::<i64,_>("archived")!=0,
             "trial_identity":json_field("trial_identity")?,
             "trial_summary":json_field("trial_summary")?,
             "rank_reference":json_field("rank_reference")?,

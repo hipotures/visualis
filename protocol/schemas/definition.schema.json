@@ -44,6 +44,15 @@
         "planned_trials": {"type": "integer", "minimum": 1, "maximum": 1000000}
       }
     },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "budget_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 315360000},
+        "cadence_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 86400}
+      }
+    },
     "datasets": {
       "type": "array",
       "minItems": 1,

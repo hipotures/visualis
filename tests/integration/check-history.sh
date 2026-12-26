@@ -112,7 +112,7 @@ jq -e '.kind=="visualis-session-summary" and .session.id=="s1" and (.experiments
 [[ $(api session-exports/unknown -o /dev/null -w '%{http_code}' 2>/dev/null || true) == 404 ]]
 # Non-ats experiment IDs and v2 identity/reference snapshot datasets are returned universally.
 sqlite3 -bail "$db" <<'SQL'
-INSERT INTO definitions SELECT 'fmm-kw5-v2-test',version,json_set(payload,'$.experiment_id','fmm-kw5-v2-test'),source_id FROM definitions WHERE experiment_id='demo-tensor';
+INSERT INTO definitions SELECT 'fmm-kw5-v2-test',version,json_set(payload,'$.experiment_id','fmm-kw5-v2-test','$.run',json('{"budget_s":7200,"cadence_s":5}')),source_id FROM definitions WHERE experiment_id='demo-tensor';
 INSERT INTO measurements(experiment_id,id,version,observed_ms,payload,source_id)
 SELECT 'fmm-kw5-v2-test','m-v2',version,40000000,json_set(payload,
   '$.experiment_id','fmm-kw5-v2-test',
@@ -128,7 +128,7 @@ INSERT INTO snapshots(experiment_id,dataset,id,observed_ms) VALUES
   ('fmm-kw5-v2-test','summary','m-v2',40000000),
   ('fmm-kw5-v2-test','rank-reference-v2','m-v2',40000000);
 SQL
-api experiments | jq -e '.experiments[]|select(.id=="fmm-kw5-v2-test") | .trial_identity[0].tensor=="kw5" and .trial_summary[0].best_rank==53 and .rank_reference[0].catalog_zt==55'
+api experiments | jq -e '.experiments[]|select(.id=="fmm-kw5-v2-test") | .run.budget_s==7200 and .run.cadence_s==5 and .trial_identity[0].tensor=="kw5" and .trial_summary[0].best_rank==53 and .rank_reference[0].catalog_zt==55'
 # Archive visibility is independent of producer status and measurements.
 api experiments/ats-session-test -X PATCH --json '{"archived":true}' | jq -e '.archived'
 api experiments | jq -e '.experiments[]|select(.id=="ats-session-test")|.archived and .status=="completed" and .count==2'
