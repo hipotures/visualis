@@ -75,9 +75,23 @@ doctor() {
     return "$failed"
 }
 
+polls() {
+    local bind token
+    bind=$(setting VISUALIS_SOURCE_BIND) || return 1
+    case "$bind" in
+        0.0.0.0:*) bind="127.0.0.1:${bind##*:}" ;;
+        '[::]:'*) bind="[::1]:${bind##*:}" ;;
+    esac
+    token=$(setting VISUALIS_SOURCE_TOKEN) || return 1
+    printf 'Authorization: Bearer %s\n' "$token" \
+        | curl --noproxy '*' --fail --silent --show-error --max-time 3 -H @- "http://$bind/api/v1/polls" \
+        | jq -r 'if (.polls|length)==0 then "No polls recorded yet." else .polls[] | "\(.at)  dt=\(if .dt_s==null then "-" else "\(.dt_s)s" end)  exp=\(.experiments)  pending=\(.pending)  rej=\(.rejected)" end'
+}
+
 case "${1:---help}" in
     --skill|skill) cat "$skill" ;;
     doctor) doctor ;;
+    polls) polls ;;
     spool) setting VISUALIS_SPOOL ;;
     sandbox) shift; exec "$bin/visualis-source" sandbox "$@" ;;
     status) shift; exec "$bin/visualis-protocol" --spool-status "$(setting VISUALIS_SPOOL)" "$@" ;;
@@ -87,6 +101,7 @@ case "${1:---help}" in
 Usage: visualis COMMAND
 
   doctor          Check the local installation and source health
+  polls           Show the last 100 server spool polls (in-memory ring buffer)
   --skill         Print the producer skill
   spool           Print the configured producer spool path
   sandbox [OPTIONS]

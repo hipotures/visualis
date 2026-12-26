@@ -15,12 +15,15 @@ use visualis_protocol::{MAX_BATCH_BYTES, MAX_BATCH_FILES, MAX_FILE_BYTES, valid_
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
+    collections::VecDeque,
     fs,
     io::Read,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+const MAX_POLL_LOG: usize = 100;
 #[derive(Parser)]
 #[command(name = "visualis-source")]
 struct Settings {
@@ -51,6 +54,43 @@ struct App {
     resources: host_monitor::History,
     resource_period: Duration,
     inventory_delivery: Arc<Mutex<std::collections::BTreeMap<String, InventoryDelivery>>>,
+    poll_log: Arc<Mutex<PollLog>>,
+}
+#[derive(Default)]
+struct PollLog {
+    last: Option<Instant>,
+    entries: VecDeque<Value>,
+}
+fn record_poll(poll_log: &Mutex<PollLog>, experiments: usize, pending: usize, rejected: usize) {
+    let now_mono = Instant::now();
+    let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let mut log = poll_log.lock().unwrap_or_else(|e| e.into_inner());
+    let dt_s = log
+        .last
+        .replace(now_mono)
+        .map(|prev| ((now_mono.saturating_duration_since(prev)).as_secs_f64() * 10.0).round() / 10.0);
+    if log.entries.len() >= MAX_POLL_LOG {
+        log.entries.pop_front();
+    }
+    log.entries.push_back(json!({
+        "at": at,
+        "dt_s": dt_s,
+        "experiments": experiments,
+        "pending": pending,
+        "rejected": rejected,
+    }));
+}
+async fn polls(State(a): State<App>, h: HeaderMap) -> Api {
+    authorize(&a, &h)?;
+    let entries: Vec<Value> = a
+        .poll_log
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entries
+        .iter()
+        .cloned()
+        .collect();
+    Ok(Json(json!({"max": MAX_POLL_LOG, "polls": entries})))
 }
 #[derive(Default)]
 struct InventoryDelivery {
@@ -206,6 +246,8 @@ async fn inventory(State(a): State<App>, h: HeaderMap) -> Api {
             }
         }
         out.sort_by(|x, y| x["id"].as_str().cmp(&y["id"].as_str()));
+        let pending = out.iter().filter(|x| x["has_pending"] == true).count();
+        record_poll(&a.poll_log, out.len(), pending, rejected);
         Ok(json!({"experiments":out,"rejected":rejected}))
     })
     .await
@@ -624,6 +666,7 @@ async fn main() -> Result<()> {
         resources: Default::default(),
         resource_period: Duration::from_secs(settings.host_monitor_seconds.max(5)),
         inventory_delivery: Default::default(),
+        poll_log: Default::default(),
     };
     let resources = state.resources.clone();
     let resource_period = state.resource_period;
@@ -632,6 +675,7 @@ async fn main() -> Result<()> {
     let app = Router::new()
         .route("/health", get(health))
         .route("/api/v1/experiments", get(inventory))
+        .route("/api/v1/polls", get(polls))
         .route(
             "/api/v1/experiments/{id}/definitions/{version}",
             get(definition),
@@ -668,6 +712,22 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn poll_log_caps_at_100_entries() {
+        let log = Mutex::new(PollLog::default());
+        for i in 0..(MAX_POLL_LOG + 25) {
+            record_poll(&log, i, 1, 0);
+        }
+        let guard = log.lock().unwrap();
+        assert_eq!(guard.entries.len(), MAX_POLL_LOG);
+        assert_eq!(guard.entries.front().unwrap()["experiments"], 25);
+        assert_eq!(
+            guard.entries.back().unwrap()["experiments"],
+            MAX_POLL_LOG + 24
+        );
+        assert!(guard.entries.back().unwrap()["dt_s"].is_number());
+    }
 
     #[test]
     fn spool_gc_removes_only_old_empty_experiments() {
