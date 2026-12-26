@@ -14,16 +14,25 @@ use std::{
 };
 use visualis_protocol::{valid_id, validate_definition, validate_measurement};
 
-const DEFAULT_ID: &str = "sandbox";
+const DEFAULT_ID: &str = "sandbox-host";
+const DEFAULT_SESSION_ID: &str = "sandbox";
 const DEFAULT_TITLE: &str = "Host Telemetry Sandbox";
+const DEFAULT_GROUP_ID: &str = "host-telemetry";
+const DEFAULT_GROUP_TITLE: &str = "Host telemetry";
 const MIN_INTERVAL_MS: u64 = 100;
 
 #[derive(Debug, Clone, Args)]
 pub struct SandboxArgs {
-    /// Experiment/session ID in the spool (reused by default to avoid clutter).
+    /// Experiment ID in the spool (reused by default to avoid clutter).
     #[arg(long, default_value = DEFAULT_ID)]
     pub id: String,
-    /// Dashboard title (defaults to "Host Telemetry Sandbox" or includes --id).
+    /// Session ID grouping sandbox runs in the Sessions tab (one-click archive).
+    #[arg(long, default_value = DEFAULT_SESSION_ID)]
+    pub session: String,
+    /// Session display title (defaults to "Host Telemetry Sandbox" or includes --session).
+    #[arg(long)]
+    pub session_title: Option<String>,
+    /// Experiment display title (defaults to "Host Telemetry Sandbox" or includes --id).
     #[arg(long)]
     pub title: Option<String>,
     /// Optional duration in seconds; omit to stream continuously until Ctrl-C/SIGTERM.
@@ -51,18 +60,45 @@ impl SandboxArgs {
             format!("{DEFAULT_TITLE} ({})", self.id)
         }
     }
+
+    pub fn resolved_session_title(&self) -> String {
+        if let Some(title) = self
+            .session_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return title.to_owned();
+        }
+        if self.session == DEFAULT_SESSION_ID {
+            DEFAULT_TITLE.to_owned()
+        } else {
+            format!("{DEFAULT_TITLE} ({})", self.session)
+        }
+    }
 }
 
-/// Build the minimal valid host-only definition for a sandbox session.
+/// Build the minimal valid host-only definition for a sandbox run grouped under a session.
 /// Contains only real session counters (samples, elapsed_s); all hardware charts
 /// are supplied by the renderer's shared **Host resources** section.
-pub fn build_definition(experiment_id: &str, title: &str) -> Value {
+pub fn build_definition(
+    experiment_id: &str,
+    session_id: &str,
+    session_title: &str,
+    title: &str,
+) -> Value {
     json!({
         "protocol_version": 1,
         "experiment_id": experiment_id,
         "version": 1,
         "title": title,
         "description": "Standalone host hardware telemetry stream.",
+        "session": {
+            "id": session_id,
+            "title": session_title,
+            "group_id": DEFAULT_GROUP_ID,
+            "group_title": DEFAULT_GROUP_TITLE
+        },
         "datasets": [{
             "id": "sandbox",
             "mode": "snapshot",
@@ -203,8 +239,16 @@ fn clear_dir_files(dir: &Path) -> Result<()> {
 /// Prepare `<spool>/<id>/{definitions,pending}`.
 /// When `append` is false, clears existing definition and pending files so the session starts fresh.
 /// Returns the validated definition in use.
-pub fn prepare_session(spool: &Path, id: &str, title: &str, append: bool) -> Result<Value> {
-    ensure!(valid_id(id), "invalid sandbox session ID: {id}");
+pub fn prepare_session(
+    spool: &Path,
+    id: &str,
+    session_id: &str,
+    session_title: &str,
+    title: &str,
+    append: bool,
+) -> Result<Value> {
+    ensure!(valid_id(id), "invalid sandbox experiment ID: {id}");
+    ensure!(valid_id(session_id), "invalid sandbox session ID: {session_id}");
     fs::create_dir_all(spool)?;
     let run_dir = spool.join(id);
     if run_dir.try_exists()? {
@@ -237,7 +281,7 @@ pub fn prepare_session(spool: &Path, id: &str, title: &str, append: bool) -> Res
         return Ok(existing);
     }
 
-    let definition = build_definition(id, title);
+    let definition = build_definition(id, session_id, session_title, title);
     validate_definition(&definition)?;
     write_atomic_json(&def_path, &definition)?;
     Ok(definition)
@@ -390,21 +434,28 @@ pub async fn run(args: SandboxArgs) -> Result<()> {
         args.id
     );
     ensure!(
+        valid_id(&args.session),
+        "invalid sandbox session ID '{}': use 1-80 ASCII letters, digits, hyphens, or underscores",
+        args.session
+    );
+    ensure!(
         args.interval_ms >= MIN_INTERVAL_MS,
         "--interval-ms must be at least {MIN_INTERVAL_MS}"
     );
     let spool = resolve_spool(args.spool.as_deref())?;
     let title = args.resolved_title();
-    let definition = prepare_session(&spool, &args.id, &title, args.append)?;
+    let session_title = args.resolved_session_title();
+    let definition = prepare_session(&spool, &args.id, &args.session, &session_title, &title, args.append)?;
     let pending_dir = spool.join(&args.id).join("pending");
     let interval = Duration::from_millis(args.interval_ms);
     let deadline = args.secs.map(|s| Instant::now() + Duration::from_secs(s));
     let start = Instant::now();
 
     println!(
-        "Streaming host telemetry to {}/{}/ ({}, interval={}ms{})",
+        "Streaming host telemetry to {}/{}/ (session={}, {}, interval={}ms{})",
         spool.display(),
         args.id,
+        args.session,
         title,
         args.interval_ms,
         if args.append { ", append" } else { ", fresh" }
@@ -477,8 +528,15 @@ mod tests {
 
     #[test]
     fn definition_and_measurement_validate() {
-        let def = build_definition("sandbox", "Host Telemetry Sandbox");
+        let def = build_definition(
+            "sandbox-host",
+            "sandbox",
+            "Host Telemetry Sandbox",
+            "Host Telemetry Sandbox",
+        );
         validate_definition(&def).unwrap();
+        assert_eq!(def["session"]["id"], "sandbox");
+        assert_eq!(def["session"]["group_id"], "host-telemetry");
         let resources = json!({
             "sampled_at": "2026-12-26T18:00:00.000Z",
             "cpu_pct": 12.5,
@@ -504,7 +562,7 @@ mod tests {
             }
         });
         let m = build_measurement(
-            "sandbox",
+            "sandbox-host",
             "sb-0000000000001-000001",
             "2026-12-26T18:00:00.000Z",
             "completed",
@@ -518,23 +576,49 @@ mod tests {
     #[test]
     fn prepare_session_resets_by_default_and_preserves_on_append() {
         let spool = temp_dir("reset");
-        let def1 = prepare_session(&spool, "sandbox", "Host Telemetry Sandbox", false).unwrap();
-        let pending = spool.join("sandbox/pending");
+        let def1 = prepare_session(
+            &spool,
+            "sandbox-host",
+            "sandbox",
+            "Host Telemetry Sandbox",
+            "Host Telemetry Sandbox",
+            false,
+        )
+        .unwrap();
+        let pending = spool.join("sandbox-host/pending");
         fs::write(pending.join("old-sample.json"), "{}").unwrap();
 
         // --append preserves existing files and definition.
-        let def_append = prepare_session(&spool, "sandbox", "Ignored Title", true).unwrap();
+        let def_append = prepare_session(
+            &spool,
+            "sandbox-host",
+            "sandbox",
+            "Ignored Session",
+            "Ignored Title",
+            true,
+        )
+        .unwrap();
         assert_eq!(def_append, def1);
         assert!(pending.join("old-sample.json").is_file());
 
         // Default (append=false) clears prior pending files and rewrites definition cleanly.
-        let def_reset = prepare_session(&spool, "sandbox", "Fresh Sandbox", false).unwrap();
+        let def_reset = prepare_session(
+            &spool,
+            "sandbox-host",
+            "sandbox",
+            "Host Telemetry Sandbox",
+            "Fresh Sandbox",
+            false,
+        )
+        .unwrap();
         assert_eq!(def_reset["title"], "Fresh Sandbox");
+        assert_eq!(def_reset["session"]["id"], "sandbox");
         assert!(!pending.join("old-sample.json").exists());
-        assert!(spool.join("sandbox/definitions/00000001.json").is_file());
+        assert!(spool.join("sandbox-host/definitions/00000001.json").is_file());
 
         // Reject invalid IDs cleanly.
-        assert!(prepare_session(&spool, "../escape", "Bad", false).is_err());
+        assert!(prepare_session(&spool, "../escape", "sandbox", "Bad", "Bad", false).is_err());
+        assert!(prepare_session(&spool, "sandbox-host", "../bad", "Bad", "Bad", false).is_err());
 
         fs::remove_dir_all(&spool).unwrap();
     }
@@ -542,7 +626,9 @@ mod tests {
     #[test]
     fn resolved_title_defaults() {
         let default_args = SandboxArgs {
-            id: "sandbox".into(),
+            id: "sandbox-host".into(),
+            session: "sandbox".into(),
+            session_title: None,
             title: None,
             secs: None,
             interval_ms: 1000,
@@ -550,17 +636,28 @@ mod tests {
             spool: None,
         };
         assert_eq!(default_args.resolved_title(), "Host Telemetry Sandbox");
+        assert_eq!(
+            default_args.resolved_session_title(),
+            "Host Telemetry Sandbox"
+        );
 
         let named_args = SandboxArgs {
             id: "my-test".into(),
+            session: "thermal".into(),
             ..default_args.clone()
         };
         assert_eq!(named_args.resolved_title(), "Host Telemetry Sandbox (my-test)");
+        assert_eq!(
+            named_args.resolved_session_title(),
+            "Host Telemetry Sandbox (thermal)"
+        );
 
         let custom_args = SandboxArgs {
             title: Some("Thermal Check".into()),
+            session_title: Some("Thermal Suite".into()),
             ..named_args
         };
         assert_eq!(custom_args.resolved_title(), "Thermal Check");
+        assert_eq!(custom_args.resolved_session_title(), "Thermal Suite");
     }
 }

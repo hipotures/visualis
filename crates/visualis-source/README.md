@@ -117,10 +117,13 @@ visualis sandbox --secs 30 --interval-ms 1000
 visualis sandbox --id thermal-check --title "Cooling check" --append
 ```
 
-The default session ID is `sandbox`, and prior files for that ID are cleared
-on startup so each test starts with a fresh time axis. Pass `--append` to keep
-prior samples, or `--secs` to exit cleanly with a `completed` sample after the
-specified duration. Without `--secs`, it streams until `Ctrl-C`/`SIGTERM`.
+The default experiment ID is `sandbox-host`, grouped under session `sandbox`
+(`Host Telemetry Sandbox`) so test runs appear in **Sessions** and can be
+archived with one click. Prior files for the experiment ID are cleared on
+startup so each test starts with a fresh time axis. Pass `--session` / `--session-title` to customize the session, `--id` /
+`--title` to customize the experiment, `--append` to keep prior samples, or
+`--secs` to exit cleanly with a `completed` sample after the specified duration.
+Without `--secs`, it streams until `Ctrl-C`/`SIGTERM`.
 
 ### On-demand process-count test
 

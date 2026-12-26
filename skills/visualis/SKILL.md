@@ -170,8 +170,10 @@ For an installed source, run `visualis doctor` and
 Use `visualis validate FILES` to validate definitions and measurements.
 To test or stream standalone host hardware telemetry without running a compute
 experiment, use `visualis sandbox` (for example
-`visualis sandbox --secs 30 --interval-ms 1000`; default ID `sandbox` resets
-on startup unless `--append` is passed). On Linux hosts, `visualis-source`
+`visualis sandbox --secs 30 --interval-ms 1000`; default experiment ID
+`sandbox-host` grouped under session `sandbox` so runs appear in **Sessions**
+for one-click archiving, resetting on startup unless `--append` is passed). On
+Linux hosts, `visualis-source`
 automatically attaches optional host telemetry in **Host resources** — global
 CPU/RAM/load, NVIDIA GPUs, dynamic L3/CCD utilization and effective frequency,
 `hwmon` CPU temperatures (`k10temp`/`zenpower`/`coretemp`), and `powercap` RAPL
