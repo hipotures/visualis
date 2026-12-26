@@ -3,6 +3,7 @@
 RAPL_RULE := /etc/udev/rules.d/99-rapl-read.rules
 RAPL_GROUP ?= $(shell id -gn "$${SUDO_USER:-$$USER}")
 RAPL_ENERGY := /sys/class/powercap/intel-rapl:0/energy_uj
+RAPL_RULE_LINE = ACTION=="add|change", SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="/bin/sh -c '\''chgrp $(RAPL_GROUP) /sys%p/energy_uj && chmod 0440 /sys%p/energy_uj'\''"
 
 install:
 	git pull --ff-only
@@ -22,11 +23,7 @@ install-local:
 	fi
 
 install-rapl-udev:
-	@echo 'ACTION=="add|change", SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="/bin/sh -c '\''chgrp $(RAPL_GROUP) /sys%p/energy_uj && chmod 0440 /sys%p/energy_uj'\''"' \
-		| sudo tee $(RAPL_RULE) > /dev/null
-	sudo udevadm control --reload-rules
-	sudo udevadm trigger --subsystem-match=powercap --action=change
-	sudo udevadm settle
+	@printf '%s\n' '$(RAPL_RULE_LINE)' | sudo sh -c 'cat > "$(RAPL_RULE)" && udevadm control --reload-rules && udevadm trigger --subsystem-match=powercap --action=change && udevadm settle'
 
 doctor:
 	"$${HOME}/.local/bin/visualis" doctor
