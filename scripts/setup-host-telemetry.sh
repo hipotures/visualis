@@ -44,8 +44,9 @@ if (( do_rapl )); then
 fi
 
 if (( do_resctrl )); then
-    unit_text='[Unit]
-Description=Linux resctrl filesystem (L3 cache and memory bandwidth monitoring)
+    unit_text='# Managed by Visualis (scripts/setup-host-telemetry.sh)
+[Unit]
+Description=Linux resctrl filesystem (Visualis L3 cache and memory bandwidth monitoring)
 ConditionPathExists=/sys/fs/resctrl
 DefaultDependencies=no
 Before=local-fs.target
