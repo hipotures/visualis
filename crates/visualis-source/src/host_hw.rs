@@ -12,12 +12,15 @@ use std::{
 const SYS_CPU: &str = "/sys/devices/system/cpu";
 const SYS_HWMON: &str = "/sys/class/hwmon";
 const SYS_POWERCAP: &str = "/sys/class/powercap";
+const SYS_RESCTRL_MON: &str = "/sys/fs/resctrl/mon_data";
 const PROC_STAT: &str = "/proc/stat";
 
 /// Max plausible power reading (W) to reject counter resets or suspend glitches.
 const MAX_PLAUSIBLE_WATTS: f64 = 10_000.0;
 /// Max plausible CPU temperature (°C) to reject unplugged/corrupt sensors.
 const MAX_PLAUSIBLE_TEMP_C: f64 = 250.0;
+/// Max plausible per-CCD memory bandwidth (MB/s) to reject counter glitches.
+const MAX_PLAUSIBLE_MB_S: f64 = 1_000_000.0;
 /// Max number of sensors/domains emitted per map to keep wire payloads bounded.
 const MAX_MAP_ENTRIES: usize = 64;
 
@@ -35,6 +38,7 @@ pub struct L3DomainInfo {
 /// Internal L3 cache / CCD domain topology with CPU membership.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct L3Domain {
+    pub cache_id: u32,
     pub info: L3DomainInfo,
     /// All logical CPU IDs sharing this L3 cache (physical + SMT siblings).
     pub logical_cpu_ids: Vec<usize>,
@@ -51,6 +55,10 @@ pub struct HwSample {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ccd_freq_mhz: Option<BTreeMap<String, f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ccd_l3_used_mib: Option<BTreeMap<String, f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ccd_mbm_mb_s: Option<BTreeMap<String, f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu_temp_c: Option<BTreeMap<String, f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pkg_watt: Option<f64>,
@@ -63,6 +71,8 @@ impl HwSample {
     pub fn is_empty(&self) -> bool {
         self.ccd_util_pct.is_none()
             && self.ccd_freq_mhz.is_none()
+            && self.ccd_l3_used_mib.is_none()
+            && self.ccd_mbm_mb_s.is_none()
             && self.cpu_temp_c.is_none()
             && self.pkg_watt.is_none()
             && self.cor_watt.is_none()
@@ -95,10 +105,17 @@ enum RaplKind {
     Core,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MbmReading {
+    bytes: u64,
+    at: Instant,
+}
+
 /// Stateful pure-Rust hardware telemetry sampler for a single host.
 pub struct HwMonitor {
     domains: Vec<L3Domain>,
     prev_cpu_ticks: Option<BTreeMap<usize, CpuStatTicks>>,
+    prev_mbm: BTreeMap<String, MbmReading>,
     rapl_zones: Vec<RaplZone>,
     rapl_discovered: bool,
 }
@@ -110,6 +127,7 @@ impl HwMonitor {
         Self {
             domains,
             prev_cpu_ticks: None,
+            prev_mbm: BTreeMap::new(),
             rapl_zones,
             rapl_discovered: true,
         }
@@ -148,10 +166,16 @@ impl HwMonitor {
         // 2. Per-CCD effective frequency (MHz) averaged over unique physical cores.
         out.ccd_freq_mhz = read_ccd_freq_mhz(Path::new(SYS_CPU), &self.domains);
 
-        // 3. CPU temperatures (°C) via hwmon (k10temp -> zenpower -> coretemp).
+        // 3. Per-CCD L3 cache occupancy (MiB) and memory bandwidth (MB/s) via resctrl (when mounted).
+        let (l3_used, mbm_bw) =
+            sample_resctrl(Path::new(SYS_RESCTRL_MON), &self.domains, &mut self.prev_mbm, now);
+        out.ccd_l3_used_mib = l3_used;
+        out.ccd_mbm_mb_s = mbm_bw;
+
+        // 4. CPU temperatures (°C) via hwmon (k10temp -> zenpower -> coretemp).
         out.cpu_temp_c = read_cpu_temps(Path::new(SYS_HWMON));
 
-        // 4. CPU power (W) via powercap RAPL energy_uj deltas.
+        // 5. CPU power (W) via powercap RAPL energy_uj deltas.
         if !self.rapl_discovered {
             self.rapl_zones = discover_rapl_zones(Path::new(SYS_POWERCAP));
             self.rapl_discovered = true;
@@ -342,6 +366,7 @@ pub fn discover_l3_domains(sys_cpu_root: &Path) -> Vec<L3Domain> {
             let logical_cpu_ids: Vec<usize> = dom.logical.into_iter().collect();
             let physical_core_ids: Vec<usize> = dom.physical.into_iter().collect();
             L3Domain {
+                cache_id: dom.cache_id,
                 info: L3DomainInfo {
                     id,
                     label,
@@ -645,6 +670,82 @@ fn read_u64_file(path: &Path) -> Option<u64> {
     fs::read_to_string(path).ok()?.trim().parse::<u64>().ok()
 }
 
+/// Convert an MBM cumulative byte delta over `dt_us` microseconds into decimal MB/s.
+/// (1 byte / 1 µs == 1 MB/s.)
+pub fn mbm_mb_s(prev_bytes: u64, cur_bytes: u64, dt_us: u128) -> Option<f64> {
+    if dt_us == 0 || cur_bytes < prev_bytes {
+        return None;
+    }
+    let delta = u128::from(cur_bytes - prev_bytes);
+    let mb_s = delta as f64 / dt_us as f64;
+    (mb_s.is_finite() && (0.0..=MAX_PLAUSIBLE_MB_S).contains(&mb_s)).then_some(mb_s)
+}
+
+/// Sample Linux `resctrl` L3 cache occupancy (MiB) and total memory bandwidth (MB/s)
+/// from `/sys/fs/resctrl/mon_data/mon_L3_*`. Returns `(None, None)` silently when
+/// `resctrl` is not mounted or unreadable.
+fn sample_resctrl(
+    mon_data_root: &Path,
+    domains: &[L3Domain],
+    prev_mbm: &mut BTreeMap<String, MbmReading>,
+    now: Instant,
+) -> (Option<BTreeMap<String, f64>>, Option<BTreeMap<String, f64>>) {
+    let Ok(entries) = fs::read_dir(mon_data_root) else {
+        return (None, None);
+    };
+    let mut dirs: Vec<(u32, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if let Some(rest) = name.strip_prefix("mon_L3_")
+            && !rest.is_empty()
+            && rest.bytes().all(|b| b.is_ascii_digit())
+            && let Ok(cache_id) = rest.parse::<u32>()
+        {
+            dirs.push((cache_id, entry.path()));
+        }
+    }
+    dirs.sort_by_key(|(id, _)| *id);
+    dirs.truncate(MAX_MAP_ENTRIES);
+
+    let mut l3_used = BTreeMap::new();
+    let mut mbm_bw = BTreeMap::new();
+    for (cache_id, path) in dirs {
+        let key = domains
+            .iter()
+            .find(|d| d.cache_id == cache_id)
+            .map(|d| d.info.id.clone())
+            .unwrap_or_else(|| format!("ccd{cache_id}"));
+        if let Some(bytes) = read_u64_file(&path.join("llc_occupancy")) {
+            let mib = bytes as f64 / 1_048_576.0;
+            if mib.is_finite() && mib >= 0.0 {
+                l3_used.insert(key.clone(), mib);
+            }
+        }
+        if let Some(cur_bytes) = read_u64_file(&path.join("mbm_total_bytes")) {
+            if let Some(prev) = prev_mbm.get(&key) {
+                let dt_us = now.saturating_duration_since(prev.at).as_micros();
+                if let Some(rate) = mbm_mb_s(prev.bytes, cur_bytes, dt_us) {
+                    mbm_bw.insert(key.clone(), rate);
+                }
+            }
+            prev_mbm.insert(
+                key,
+                MbmReading {
+                    bytes: cur_bytes,
+                    at: now,
+                },
+            );
+        }
+    }
+    (
+        (!l3_used.is_empty()).then_some(l3_used),
+        (!mbm_bw.is_empty()).then_some(mbm_bw),
+    )
+}
+
 fn sample_rapl_zones(zones: &mut [RaplZone], now: Instant) -> (Option<f64>, Option<f64>) {
     let mut pkg_watt = None;
     let mut cor_watt = None;
@@ -934,5 +1035,70 @@ cpu7 125 0 0 175 0 0 0 0 0 0
         assert!(encoded.get("cor_watt").is_none());
         let decoded: HwSample = serde_json::from_value(encoded).unwrap();
         assert_eq!(decoded, partial);
+    }
+
+    #[test]
+    fn resctrl_l3_occupancy_and_mbm_bandwidth() {
+        let root = temp_dir("resctrl");
+        let l3_0 = root.join("mon_L3_00");
+        let l3_1 = root.join("mon_L3_01");
+        fs::create_dir_all(&l3_0).unwrap();
+        fs::create_dir_all(&l3_1).unwrap();
+        fs::write(l3_0.join("llc_occupancy"), "20971520\n").unwrap(); // 20.0 MiB
+        fs::write(l3_1.join("llc_occupancy"), "33554432\n").unwrap(); // 32.0 MiB
+        fs::write(l3_0.join("mbm_total_bytes"), "1000000\n").unwrap();
+        fs::write(l3_1.join("mbm_total_bytes"), "Unavailable\n").unwrap();
+
+        let domains = vec![
+            L3Domain {
+                cache_id: 0,
+                info: L3DomainInfo {
+                    id: "ccd0".into(),
+                    label: "CCD0 (96 MiB)".into(),
+                    l3_size_kib: Some(98304),
+                    physical_cores: 8,
+                    logical_cpus: 16,
+                },
+                logical_cpu_ids: vec![],
+                physical_core_ids: vec![],
+            },
+            L3Domain {
+                cache_id: 1,
+                info: L3DomainInfo {
+                    id: "ccd1".into(),
+                    label: "CCD1 (32 MiB)".into(),
+                    l3_size_kib: Some(32768),
+                    physical_cores: 8,
+                    logical_cpus: 16,
+                },
+                logical_cpu_ids: vec![],
+                physical_core_ids: vec![],
+            },
+        ];
+
+        let mut prev = BTreeMap::new();
+        let t0 = Instant::now();
+        let (occ1, bw1) = sample_resctrl(&root, &domains, &mut prev, t0);
+        let occ1 = occ1.unwrap();
+        assert!((occ1["ccd0"] - 20.0).abs() < 1e-9);
+        assert!((occ1["ccd1"] - 32.0).abs() < 1e-9);
+        assert!(bw1.is_none()); // Tick 1 has no delta yet.
+
+        // Tick 2 after 2 s: +500_000_000 bytes -> 250.0 MB/s.
+        fs::write(l3_0.join("mbm_total_bytes"), "501000000\n").unwrap();
+        let (_, bw2) = sample_resctrl(&root, &domains, &mut prev, t0 + Duration::from_secs(2));
+        let bw2 = bw2.unwrap();
+        assert!((bw2["ccd0"] - 250.0).abs() < 1e-9);
+        assert!(!bw2.contains_key("ccd1"));
+
+        // Counter reset / wrap returns None without panicking.
+        assert_eq!(mbm_mb_s(500, 100, 1_000_000), None);
+        assert_eq!(mbm_mb_s(100, 200, 0), None);
+
+        // Missing directory degrades silently.
+        fs::remove_dir_all(&root).unwrap();
+        let (occ3, bw3) = sample_resctrl(&root, &domains, &mut prev, t0 + Duration::from_secs(4));
+        assert!(occ3.is_none());
+        assert!(bw3.is_none());
     }
 }

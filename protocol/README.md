@@ -157,12 +157,14 @@ are stable across index changes. The inventory includes CPU model, physical
 cores, logical CPUs, RAM capacity in GiB, and GPU models and VRAM capacity in
 MiB. Sources can resend inventory after a restart or if delivery needs to be
 retried. Windowed archives carry the inventory predecessor alongside
-the other snapshots. Collectors that also send `X-Visualis-Host-Hw-Telemetry: 1` additionally
+the other snapshots. Collectors that send `X-Visualis-Host-Hw-Telemetry: 1` additionally
 receive optional per-CCD utilization (`ccd_util_pct`), per-CCD effective
 frequency (`ccd_freq_mhz`), CPU temperatures (`cpu_temp_c`), CPU package/core
 power (`pkg_watt`, `cor_watt`), and `inventory.l3_domains` metadata when
-available. Missing readings are null or omitted as allowed by the
-schema. Producers do not need to
+available. Collectors sending `X-Visualis-Host-Hw-Telemetry: 2` also receive
+optional Linux `resctrl` L3 cache occupancy (`ccd_l3_used_mib`) and total
+memory bandwidth (`ccd_mbm_mb_s`) when `/sys/fs/resctrl/mon_data` is mounted.
+Missing readings are null or omitted as allowed by the schema. Producers do not need to
 declare resource datasets or widgets. The bundled source takes these readings
 from bounded in-memory history and never rewrites the producer's file.
 

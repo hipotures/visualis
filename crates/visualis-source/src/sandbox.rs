@@ -329,6 +329,24 @@ fn format_summary_line(id: &str, observed_at: &str, resources: &Value) -> String
     if let Some(cor) = resources["cor_watt"].as_f64() {
         parts.push(format!("cor={cor:.1}W"));
     }
+    if let Some(l3_map) = resources["ccd_l3_used_mib"].as_object() {
+        let vals: Vec<String> = l3_map
+            .iter()
+            .filter_map(|(k, v)| v.as_f64().map(|m| format!("{k}:{m:.1}")))
+            .collect();
+        if !vals.is_empty() {
+            parts.push(format!("L3={}MiB", vals.join("/")));
+        }
+    }
+    if let Some(bw_map) = resources["ccd_mbm_mb_s"].as_object() {
+        let vals: Vec<String> = bw_map
+            .iter()
+            .filter_map(|(k, v)| v.as_f64().map(|m| format!("{k}:{m:.0}")))
+            .collect();
+        if !vals.is_empty() {
+            parts.push(format!("bw={}MB/s", vals.join("/")));
+        }
+    }
     parts.join("  ")
 }
 

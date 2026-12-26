@@ -7,7 +7,7 @@ them to the central server, which persists history in SQLite before acknowledgin
 [Open the interactive demo](https://hipotures.github.io/visualis/) to explore 15 public flip-graph searches across three sessions.
 
 - [Install the source and CLI](docs/installation.md)
-  (on interactive Linux hosts, `make install` installs the `powercap` RAPL udev rule once if `energy_uj` is unreadable and skips it otherwise; pass `FORCE_RAPL_UDEV=1` or run `make install-rapl-udev` to reinstall)
+  (on interactive Linux hosts, `make install` applies missing RAPL udev and persistent `resctrl` mount setup in a single `sudo` call; use `make install-rapl-udev` or `make install-resctrl-mount` to reinstall individually)
 - Stream standalone host hardware telemetry without a compute job:
   `visualis sandbox` (or `visualis sandbox --secs 30 --interval-ms 1000`)
 - [Instrument an experiment with the Visualis skill](skills/visualis/SKILL.md)

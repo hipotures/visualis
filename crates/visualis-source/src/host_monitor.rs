@@ -389,16 +389,18 @@ pub const HOST_HW_FIELDS: [&str; 5] = [
     "cor_watt",
 ];
 
+pub const RESCTRL_FIELDS: [&str; 2] = ["ccd_l3_used_mib", "ccd_mbm_mb_s"];
+
 #[cfg(test)]
 pub fn attach(samples: &Samples, period: Duration, extended: bool, measurement: &mut Value) {
-    attach_with_hw(samples, period, extended, extended, measurement);
+    attach_with_hw(samples, period, extended, if extended { 2 } else { 0 }, measurement);
 }
 
 pub fn attach_with_hw(
     samples: &Samples,
     period: Duration,
     extended: bool,
-    include_hw: bool,
+    hw_version: u8,
     measurement: &mut Value,
 ) {
     if measurement.get("resources").is_some() {
@@ -435,13 +437,20 @@ pub fn attach_with_hw(
                 .retain(|field, _| GPU_METRICS[..2].contains(&field.as_str()));
         }
     }
-    if !include_hw {
+    if hw_version < 1 {
         if let Some(obj) = reading.as_object_mut() {
             for field in HOST_HW_FIELDS {
                 obj.remove(field);
             }
             if let Some(inv) = obj.get_mut("inventory").and_then(Value::as_object_mut) {
                 inv.remove("l3_domains");
+            }
+        }
+    }
+    if hw_version < 2 {
+        if let Some(obj) = reading.as_object_mut() {
+            for field in RESCTRL_FIELDS {
+                obj.remove(field);
             }
         }
     }
@@ -548,6 +557,8 @@ mod tests {
         let hw = crate::host_hw::HwSample {
             ccd_util_pct: Some(BTreeMap::from([("ccd0".into(), 64.2), ("ccd1".into(), 12.8)])),
             ccd_freq_mhz: Some(BTreeMap::from([("ccd0".into(), 5120.5), ("ccd1".into(), 3200.0)])),
+            ccd_l3_used_mib: Some(BTreeMap::from([("ccd0".into(), 20.5), ("ccd1".into(), 31.2)])),
+            ccd_mbm_mb_s: Some(BTreeMap::from([("ccd0".into(), 1200.0), ("ccd1".into(), 450.5)])),
             cpu_temp_c: Some(BTreeMap::from([
                 ("tctl".into(), 58.25),
                 ("tccd1".into(), 49.0),
@@ -581,25 +592,36 @@ mod tests {
             .extend(serde_json::to_value(&hw)?.as_object().unwrap().clone());
         let readings = VecDeque::from([(visualis_protocol::time_ms(at)?, reading)]);
 
-        // Full negotiation (extended GPU + host HW).
+        // Full negotiation (extended GPU + host HW v2 including resctrl).
         let mut full = original.clone();
-        attach_with_hw(&readings, Duration::from_secs(30), true, true, &mut full);
+        attach_with_hw(&readings, Duration::from_secs(30), true, 2, &mut full);
         visualis_protocol::validate_measurement(&full, &definition)?;
         assert_eq!(full["resources"]["ccd_util_pct"]["ccd0"], 64.2);
+        assert_eq!(full["resources"]["ccd_l3_used_mib"]["ccd0"], 20.5);
+        assert_eq!(full["resources"]["ccd_mbm_mb_s"]["ccd1"], 450.5);
         assert_eq!(full["resources"]["pkg_watt"], 92.4);
         assert_eq!(full["resources"]["inventory"]["l3_domains"][0]["id"], "ccd0");
 
+        // Host HW v1 collector receives CCD/freq/temp/power without resctrl fields.
+        let mut hw1 = original.clone();
+        attach_with_hw(&readings, Duration::from_secs(30), true, 1, &mut hw1);
+        visualis_protocol::validate_measurement(&hw1, &definition)?;
+        assert_eq!(hw1["resources"]["ccd_util_pct"]["ccd0"], 64.2);
+        assert!(hw1["resources"].get("ccd_l3_used_mib").is_none());
+        assert!(hw1["resources"].get("ccd_mbm_mb_s").is_none());
+
         // Older v2 collector receives inventory & extended GPU, without new host HW fields.
         let mut v2 = original.clone();
-        attach_with_hw(&readings, Duration::from_secs(30), true, false, &mut v2);
+        attach_with_hw(&readings, Duration::from_secs(30), true, 0, &mut v2);
         visualis_protocol::validate_measurement(&v2, &definition)?;
         assert!(v2["resources"].get("ccd_util_pct").is_none());
         assert!(v2["resources"].get("pkg_watt").is_none());
+        assert!(v2["resources"].get("ccd_l3_used_mib").is_none());
         assert!(v2["resources"]["inventory"].get("l3_domains").is_none());
 
         // Legacy v1 collector receives minimal fields only.
         let mut v1 = original;
-        attach_with_hw(&readings, Duration::from_secs(30), false, false, &mut v1);
+        attach_with_hw(&readings, Duration::from_secs(30), false, 0, &mut v1);
         visualis_protocol::validate_measurement(&v1, &definition)?;
         assert!(v1["resources"].get("inventory").is_none());
         assert!(v1["resources"].get("ccd_freq_mhz").is_none());

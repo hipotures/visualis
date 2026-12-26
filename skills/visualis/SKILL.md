@@ -176,6 +176,8 @@ for one-click archiving, resetting on startup unless `--append` is passed). On
 Linux hosts, `visualis-source`
 automatically attaches optional host telemetry in **Host resources** — global
 CPU/RAM/load, NVIDIA GPUs, dynamic L3/CCD utilization and effective frequency,
+Linux `resctrl` L3 cache occupancy and memory bandwidth (when mounted via
+`make install-resctrl-mount`),
 `hwmon` CPU temperatures (`k10temp`/`zenpower`/`coretemp`), and `powercap` RAPL
 CPU power (`PkgWatt`/`CorWatt`, enabled without root via
 `make install-rapl-udev`). Producers do not need to declare or duplicate these

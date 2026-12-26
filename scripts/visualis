@@ -66,6 +66,12 @@ doctor() {
     elif [[ -e $rapl ]]; then
         printf 'INFO RAPL CPU power telemetry is not readable (run make install-rapl-udev).\n'
     fi
+    local resctrl="/sys/fs/resctrl/mon_data"
+    if [[ -d $resctrl ]]; then
+        printf 'OK   resctrl L3 cache telemetry (%s)\n' "$resctrl"
+    elif [[ -d /sys/fs/resctrl ]]; then
+        printf 'INFO resctrl L3 cache telemetry is not mounted (run make install-resctrl-mount).\n'
+    fi
     return "$failed"
 }
 

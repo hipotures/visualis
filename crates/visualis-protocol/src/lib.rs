@@ -453,6 +453,8 @@ fn validate_resources(v: &Value, observed_ms: i64) -> Result<()> {
             "inventory",
             "ccd_util_pct",
             "ccd_freq_mhz",
+            "ccd_l3_used_mib",
+            "ccd_mbm_mb_s",
             "cpu_temp_c",
             "pkg_watt",
             "cor_watt",
@@ -487,6 +489,8 @@ fn validate_resources(v: &Value, observed_ms: i64) -> Result<()> {
     for (field, max) in [
         ("ccd_util_pct", 100.0),
         ("ccd_freq_mhz", f64::MAX),
+        ("ccd_l3_used_mib", f64::MAX),
+        ("ccd_mbm_mb_s", f64::MAX),
         ("cpu_temp_c", f64::MAX),
     ] {
         if let Some(val) = v.get(field)
@@ -767,6 +771,8 @@ mod tests {
         let mut modern = legacy.clone();
         modern["resources"]["ccd_util_pct"] = serde_json::json!({"ccd0": 80.5, "ccd1": 14.2});
         modern["resources"]["ccd_freq_mhz"] = serde_json::json!({"ccd0": 5100.0, "ccd1": 3400.0});
+        modern["resources"]["ccd_l3_used_mib"] = serde_json::json!({"ccd0": 24.5, "ccd1": 30.8});
+        modern["resources"]["ccd_mbm_mb_s"] = serde_json::json!({"ccd0": 1500.0, "ccd1": 420.0});
         modern["resources"]["cpu_temp_c"] = serde_json::json!({"tctl": 62.5, "tccd1": 55.0, "tccd2": 44.25});
         modern["resources"]["pkg_watt"] = serde_json::json!(98.5);
         modern["resources"]["cor_watt"] = serde_json::json!(67.2);

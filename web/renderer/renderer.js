@@ -158,6 +158,8 @@ function withResources(definition,datasets,rows,measurements,sinceMs) {
   };
   const ccdUtilKeys=ccdKeysFor('ccd_util_pct');
   const ccdFreqKeys=ccdKeysFor('ccd_freq_mhz');
+  const ccdL3Keys=ccdKeysFor('ccd_l3_used_mib');
+  const ccdMbmKeys=ccdKeysFor('ccd_mbm_mb_s');
   const tempKeys=ccdKeysFor('cpu_temp_c').sort((a,b)=>{
     if(a==='tctl')return -1;
     if(b==='tctl')return 1;
@@ -197,6 +199,24 @@ function withResources(definition,datasets,rows,measurements,sinceMs) {
       return {col,label};
     });
     hwCharts.push({id:'ccd_freq',title:'CPU frequency',unit:'MHz',series});
+  }
+  if(ccdL3Keys.length>=1){
+    const single=ccdL3Keys.length===1;
+    const series=ccdL3Keys.map(key=>{
+      const col='l3_'+key, label=ccdLabel(key,single);
+      hwDims.push({id:col,label,unit:'MiB',type:'number',nullable:true,precision:1,get:m=>m.resources?.ccd_l3_used_mib?.[key]??null});
+      return {col,label};
+    });
+    hwCharts.push({id:'ccd_l3_used',title:'L3 cache occupancy',unit:'MiB',series});
+  }
+  if(ccdMbmKeys.length>=1){
+    const single=ccdMbmKeys.length===1;
+    const series=ccdMbmKeys.map(key=>{
+      const col='mbm_'+key, label=ccdLabel(key,single);
+      hwDims.push({id:col,label,unit:'MB/s',type:'number',nullable:true,precision:1,get:m=>m.resources?.ccd_mbm_mb_s?.[key]??null});
+      return {col,label};
+    });
+    hwCharts.push({id:'ccd_mbm',title:'Memory bandwidth',unit:'MB/s',series});
   }
   if(tempKeys.length>=1){
     const series=tempKeys.map(key=>{

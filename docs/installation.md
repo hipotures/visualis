@@ -27,10 +27,12 @@ visualis sandbox --secs 30 --interval-ms 1000
 visualis validate definition.json measurement.json
 ```
 
-On interactive Linux hosts, `make install` installs the `powercap` RAPL udev
-rule once (via `sudo`) if `/sys/class/powercap/intel-rapl:0/energy_uj` is not
-yet readable, and skips it on subsequent runs. In non-interactive environments
-it stays rootless and prints a hint. To force reinstalling the rule, run
-`make install FORCE_RAPL_UDEV=1` or `make install-rapl-udev`.
+On interactive Linux hosts, `make install` sets up the `powercap` RAPL udev
+rule (if `energy_uj` is unreadable) and the persistent `sys-fs-resctrl.mount`
+unit (if `/sys/fs/resctrl` exists without the unit) in a single `sudo` call,
+and skips both once configured. In non-interactive environments it stays
+rootless and prints hints. Run `make install-rapl-udev` or
+`make install-resctrl-mount` (or pass `FORCE_RAPL_UDEV=1` / `FORCE_RESCTRL=1`)
+to reinstall individually.
 
 See the [source installation instructions](../crates/visualis-source/README.md#install-on-a-compute-host).

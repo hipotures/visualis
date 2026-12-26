@@ -131,6 +131,8 @@ test.measurements=[
     cpu_pct:55,load_1m:5.0,ram_used_gib:9,ram_pct:14,gpus:{},
     ccd_util_pct:{ccd0:78.4,ccd1:31.6},
     ccd_freq_mhz:{ccd0:5210,ccd1:4100},
+    ccd_l3_used_mib:{ccd0:22.5,ccd1:31.0},
+    ccd_mbm_mb_s:{ccd0:1420.5,ccd1:380.2},
     cpu_temp_c:{tctl:64.0,tccd1:56.5,tccd2:45.0},
     pkg_watt:112.5,
     cor_watt:79.2
@@ -139,14 +141,18 @@ test.measurements=[
 const hwModel=archiveModel(test);
 const hostPanel=hwModel.definition.layout.at(-1).panels[0];
 assert.equal(hostPanel.columns,2);
-assert.equal(hostPanel.widgets.length,8);
+assert.equal(hostPanel.widgets.length,10);
 const widgetById=id=>hwModel.definition.widgets.find(w=>w.id===id);
 assert.deepEqual(widgetById('visualis_resources_host_ccd_util').option.series.map(s=>s.name),['CCD0 (96 MiB)','CCD1 (32 MiB)']);
 assert.deepEqual(widgetById('visualis_resources_host_ccd_freq').option.series.map(s=>s.name),['CCD0 (96 MiB)','CCD1 (32 MiB)']);
+assert.deepEqual(widgetById('visualis_resources_host_ccd_l3_used').option.series.map(s=>s.name),['CCD0 (96 MiB)','CCD1 (32 MiB)']);
+assert.deepEqual(widgetById('visualis_resources_host_ccd_mbm').option.series.map(s=>s.name),['CCD0 (96 MiB)','CCD1 (32 MiB)']);
 assert.deepEqual(widgetById('visualis_resources_host_cpu_temp').option.series.map(s=>s.name),['Tctl','Tccd1 (CCD0)','Tccd2 (CCD1)']);
 assert.deepEqual(widgetById('visualis_resources_host_cpu_power').option.series.map(s=>s.name),['PkgWatt','CorWatt']);
 assert.equal(hwModel.rows.get('visualis_resources_host_hw')[0].util_ccd0,null);
 assert.equal(hwModel.rows.get('visualis_resources_host_hw')[1].util_ccd0,78.4);
+assert.equal(hwModel.rows.get('visualis_resources_host_hw')[1].l3_ccd1,31.0);
+assert.equal(hwModel.rows.get('visualis_resources_host_hw')[1].mbm_ccd0,1420.5);
 assert.equal(hwModel.rows.get('visualis_resources_host_hw')[1].pkg_watt,112.5);
 // Single-CCD host omits CCD utilization chart and labels CPU frequency as 'CPU'.
 test.measurements=[

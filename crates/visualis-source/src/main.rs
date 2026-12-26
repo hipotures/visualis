@@ -229,7 +229,7 @@ fn page(
     limit: usize,
     after: Option<&str>,
     extended: bool,
-    include_hw: bool,
+    hw_version: u8,
 ) -> Result<Value> {
     use std::collections::BTreeSet;
     if !dir.try_exists()? {
@@ -290,7 +290,7 @@ fn page(
                     &resources,
                     a.resource_period,
                     extended,
-                    include_hw,
+                    hw_version,
                     &mut x,
                 );
                 let inventory = enriched
@@ -361,9 +361,14 @@ async fn measurements(
     let extended = h
         .get("X-Visualis-Resource-Telemetry")
         .is_some_and(|version| version == "2");
-    let include_hw = extended
-        && h.get("X-Visualis-Host-Hw-Telemetry")
-            .is_some_and(|version| version == "1");
+    let hw_version = if extended {
+        h.get("X-Visualis-Host-Hw-Telemetry")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u8>().ok())
+            .unwrap_or(0)
+    } else {
+        0
+    };
     let limit = q.limit.unwrap_or(100);
     if !valid_id(&id)
         || !(1..=MAX_BATCH_FILES).contains(&limit)
@@ -379,7 +384,7 @@ async fn measurements(
             limit,
             q.after.as_deref(),
             extended,
-            include_hw,
+            hw_version,
         )
     })
     .await

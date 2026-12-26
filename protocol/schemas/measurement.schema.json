@@ -115,6 +115,34 @@
             "$ref": "#/$defs/nonnegative"
           }
         },
+        "ccd_l3_used_mib": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "maxProperties": 64,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,80}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/nonnegative"
+          }
+        },
+        "ccd_mbm_mb_s": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "maxProperties": 64,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,80}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/nonnegative"
+          }
+        },
         "cpu_temp_c": {
           "type": [
             "object",
