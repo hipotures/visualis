@@ -18,6 +18,8 @@ assert.equal(choose([n,b,a],[],'old','',true,false),'old');
 assert.equal(choose([{...n,archived:true},b,a],[b,a],'old','',true,true),'old');
 assert.equal(choose([{...a,archived:true},b],[b,a],'old','',false,true),'active');
 assert.equal(choose([{...a,archived:true}],[a],'old','',true,true),'');
+assert.equal(choose([{...a,archived:true},b],[a,b],'active','old',true,true),'old');
+assert.equal(choose([{...a,archived:true}],[a],'','old',true,true),'old');
 assert.equal(choose([n,b,a],[],'','',true,false),'new');
 assert.equal(choose([{...n,status:'completed'},b,a],[b,a],'old','',true,true),'old');
 assert.equal(ctx.statusInfo(n,6000)[1],'success');

@@ -6,7 +6,7 @@ const form = $('source-form'), select = $('experiments'), dashboard = $('dashboa
 const sizes = new WeakMap();
 const archiveCache = new Map();
 let prefetch;
-let view, refreshRequest, currentPage, experimentItems = [], sourceItems = [], selectedId = '', pendingSelection = '', sourceSignature = '', loaded = false;
+let view, refreshRequest, currentPage, experimentItems = [], sourceItems = [], selectedId = '', pendingSelection = '', previewArchivedId = '', sourceSignature = '', loaded = false;
 const number = new Intl.NumberFormat();
 const statuses = {running:'Running',completed:'Completed',failed:'Failed',interrupted:'Interrupted'};
 const pages = ['dashboard','sessions','experiments','sources'];
@@ -59,9 +59,9 @@ function report(error) {
 // Stable start order, independent of later samples or completion. New IDs alone
 // trigger auto-follow; an update to an already known experiment never does.
 function chooseExperiment(items, oldItems, previous, explicit, follow, initialized) {
+  if (explicit && items.some(item => item.id === explicit)) return explicit;
   items=items.filter(item=>!item.archived);
   const has = id => items.some(item => item.id === id);
-  if (explicit && has(explicit)) return explicit;
   if (follow && initialized) {
     const known = new Set(oldItems.map(item => item.id));
     const next = items.find(item => !known.has(item.id) && (item.status === 'running' || item.status == null));
@@ -365,9 +365,9 @@ function showObservation(experiment, loading = false) {
     indicator.setAttribute('aria-label',description);
     $('dashboard-freshness-label').textContent=stale?'No recent data':fresh.state==='warning'?'Delayed':fresh.age==null?'Waiting':'Data';
     const terminalStatus=$('dashboard-terminal');
-    terminalStatus.hidden=!terminal;
-    terminalStatus.textContent=terminal?status.label:'';
-    terminalStatus.dataset.tone=status.tone;
+    terminalStatus.hidden=!terminal&&!experiment.archived;
+    terminalStatus.textContent=experiment.archived?'Archived · '+status.label:(terminal?status.label:'');
+    terminalStatus.dataset.tone=experiment.archived?'pending':status.tone;
     const progress=runProgress(experiment,now), meter=$('dashboard-progress');
     const control=progress?.control,extending=progress?.extending===true;
     meter.hidden=progress?.ratio==null;
@@ -430,17 +430,14 @@ function showPage() {
     else link.removeAttribute('aria-current');
   }
   document.title = next[0].toUpperCase() + next.slice(1) + ' — Visualis';
-  if (next === 'dashboard') { resetView(); refresh(true,loaded); }
+  if (next === 'dashboard') { if (!pendingSelection) previewArchivedId = ''; resetView(); refresh(true,loaded); }
   if (next === 'sessions') renderSessions();
   if (next === 'experiments') renderExperiments();
   requestAnimationFrame(fitVisiblePage);
 }
 function openExperiment(id) {
-  if(experimentItems.find(item=>item.id===id)?.archived){
-    toast({title:'Unarchive this experiment to view its dashboard'});
-    return;
-  }
   pendingSelection = id;
+  previewArchivedId = experimentItems.find(item=>item.id===id)?.archived ? id : '';
   if (currentPage === 'dashboard') refresh(true,loaded);
   else location.hash = 'dashboard';
 }
@@ -448,7 +445,8 @@ function updateOverview() {
   $('nav-sessions').textContent = number.format(groupSessions(experimentItems).length);
   $('nav-experiments').textContent = number.format(experimentItems.length);
   $('nav-sources').textContent = number.format(sourceItems.length);
-  const hasVisible=experimentItems.some(e=>!e.archived);
+  const previewing=Boolean(previewArchivedId&&experimentItems.some(e=>e.id===previewArchivedId));
+  const hasVisible=experimentItems.some(e=>!e.archived)||previewing;
   $('dashboard-empty').hidden = hasVisible;
   $('dashboard-data').hidden = !hasVisible;
   $('dashboard-empty-title').textContent = sourceItems.length ? 'Waiting for experiment data' : 'Connect your first source';
@@ -760,7 +758,6 @@ function renderExperiments() {
     const controls = document.createElement('td');
     controls.className='visualis-experiment-actions';
     const dashboardButton=dashboardAction(e.id);
-    dashboardButton.disabled=Boolean(e.archived);
     controls.append(dashboardButton,archiveAction(e.id),archiveToggle('experiment',e));
     const session=el('td',e.session?.title||'—');
     if(e.session)session.append(el('span',e.session.group_title,'visualis-experiment-description'));
@@ -1008,7 +1005,9 @@ async function refresh(force = false, selectionOnly = false) {
       sourceItems = s.sources;
       const firstLoad=!loaded;
       const changed = firstLoad || JSON.stringify(experimentItems) !== JSON.stringify(e.experiments);
-      nextSelection = chooseExperiment(e.experiments,experimentItems,nextSelection,pendingSelection,following() && currentPage==='dashboard',loaded);
+      if (previewArchivedId && !e.experiments.some(x => x.id === previewArchivedId && x.archived)) previewArchivedId = '';
+      const explicit = pendingSelection || previewArchivedId;
+      nextSelection = chooseExperiment(e.experiments,experimentItems,nextSelection,explicit,following() && currentPage==='dashboard',loaded);
       experimentItems = e.experiments;
       loaded = true;
       sources(sourceItems);
@@ -1025,10 +1024,17 @@ async function refresh(force = false, selectionOnly = false) {
     for (const option of select.options) { const item=byId.get(option.value); if(item) updateOption(option,item); }
     const previous = nextSelection;
     pendingSelection = '';
-    if (experimentItems.some(x => x.id === previous&&!x.archived)) select.value = previous;
-    const selected = experimentItems.find(x => x.id === select.value);
+    const candidate = byId.get(previous);
+    if (candidate?.archived) {
+      previewArchivedId = candidate.id;
+      select.selectedIndex = -1;
+    } else {
+      previewArchivedId = '';
+      if (candidate) select.value = previous;
+    }
+    const selected = candidate?.archived ? candidate : byId.get(select.value);
     selectedId = selected?.id || '';
-    if(selectedId){try{localStorage.setItem('visualis-selected-experiment',selectedId);}catch{}}
+    if(selectedId && !selected?.archived){try{localStorage.setItem('visualis-selected-experiment',selectedId);}catch{}}
      if (currentPage !== 'dashboard') {
       message('');
       return;
@@ -1167,7 +1173,7 @@ window.addEventListener('hashchange',showPage);
 $('refresh').onclick = () => refresh(true);
 $('follow-new').onclick=()=>{setFollowing(!following());try{localStorage.setItem(followKey,String(following()));}catch{}};
 $('reset-zoom').onclick = () => resetChartZoom(dashboard);
-select.onchange = () => { selectedId = select.value; resetView(); refresh(true,loaded); };
+select.onchange = () => { previewArchivedId = ''; selectedId = select.value; resetView(); refresh(true,loaded); };
 $('range').onchange = () => { try{localStorage.setItem(rangeKey,$('range').value);}catch{} prefetch?.controller.abort(); prefetch=null; resetView(); refresh(true,loaded); };
 document.addEventListener('visualis:themechange', () => {
   if (view && currentPage === 'dashboard') renderLive(view);

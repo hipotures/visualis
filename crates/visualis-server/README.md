@@ -113,6 +113,5 @@ write lock. The operation requires temporary disk space on the persistent volume
 
 Archive and unarchive actions preserve all collected data and producer status.
 Archived experiments are excluded from the dashboard selector and automatic
-following, but remain in Sessions and Experiments. Archiving a session updates
-all its currently registered experiments in a single transaction. New experiment
-IDs remain visible. Unarchive an experiment to view its dashboard. Sessions and Experiments use searchable, paginated tables with page sizes fitted to the viewport.
+following, but remain listed in Sessions and Experiments and can be opened for
+preview directly from their Actions without unarchiving. Sessions and Experiments use searchable, paginated tables with page sizes fitted to the viewport.
