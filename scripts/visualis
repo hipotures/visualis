@@ -67,6 +67,7 @@ case "${1:---help}" in
     --skill|skill) cat "$skill" ;;
     doctor) doctor ;;
     spool) setting VISUALIS_SPOOL ;;
+    sandbox) shift; exec "$bin/visualis-source" sandbox "$@" ;;
     status) shift; exec "$bin/visualis-protocol" --spool-status "$(setting VISUALIS_SPOOL)" "$@" ;;
     validate) shift; exec "$bin/visualis-protocol" "$@" ;;
     --help|-h|help)
@@ -76,6 +77,9 @@ Usage: visualis COMMAND
   doctor          Check the local installation and source health
   --skill         Print the producer skill
   spool           Print the configured producer spool path
+  sandbox [OPTIONS]
+                  Stream standalone host hardware telemetry into the spool
+                  without running a compute experiment (see sandbox --help)
   status [EXPERIMENT] [--max-age SECONDS]
                   Inspect pending files, identity, validity and age
   validate [--check-layout] FILES

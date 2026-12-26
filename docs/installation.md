@@ -23,7 +23,12 @@ skip the first-install listener prompt.
 visualis doctor
 visualis --skill
 visualis spool
+visualis sandbox --secs 30 --interval-ms 1000
 visualis validate definition.json measurement.json
 ```
+
+Run `make install-rapl-udev` once on Linux hosts to grant read access to
+`powercap` RAPL `energy_uj` for CPU `PkgWatt`/`CorWatt` telemetry without
+running `visualis-source` as root.
 
 See the [source installation instructions](../crates/visualis-source/README.md#install-on-a-compute-host).

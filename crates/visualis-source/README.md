@@ -106,6 +106,22 @@ records are saved when an experiment publishes a measurement.
 Collectors that predate extended telemetry continue receiving the earlier
 CPU, RAM, GPU utilization and used VRAM fields.
 
+### Standalone host-telemetry sandbox
+
+Stream host hardware telemetry directly into the spool without running an
+external compute experiment:
+
+```sh
+visualis sandbox
+visualis sandbox --secs 30 --interval-ms 1000
+visualis sandbox --id thermal-check --title "Cooling check" --append
+```
+
+The default session ID is `sandbox`, and prior files for that ID are cleared
+on startup so each test starts with a fresh time axis. Pass `--append` to keep
+prior samples, or `--secs` to exit cleanly with a `completed` sample after the
+specified duration. Without `--secs`, it streams until `Ctrl-C`/`SIGTERM`.
+
 ### On-demand process-count test
 
 Run this as the spool owner on the source host after building the release

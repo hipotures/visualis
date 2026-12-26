@@ -1,6 +1,7 @@
 //! Immutable-file spool transport with local experiment resource readings.
 mod host_hw;
 mod host_monitor;
+mod sandbox;
 use anyhow::{Result, ensure};
 use axum::{
     Json, Router,
@@ -9,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use visualis_protocol::{MAX_BATCH_BYTES, MAX_BATCH_FILES, MAX_FILE_BYTES, valid_id};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -21,16 +22,24 @@ use std::{
     time::Duration,
 };
 #[derive(Parser)]
+#[command(name = "visualis-source")]
 struct Settings {
+    #[command(subcommand)]
+    command: Option<Commands>,
     #[arg(long, env = "VISUALIS_SPOOL")]
-    spool: PathBuf,
+    spool: Option<PathBuf>,
     #[arg(long, env = "VISUALIS_SOURCE_BIND", default_value = "127.0.0.1:8790")]
     bind: std::net::SocketAddr,
     #[arg(long, env = "VISUALIS_SOURCE_TOKEN", hide_env_values = true)]
-    token: String,
+    token: Option<String>,
     /// Host sampling interval; zero disables host monitoring.
     #[arg(long, env = "VISUALIS_HOST_MONITOR_SECONDS", default_value_t = 30)]
     host_monitor_seconds: u64,
+}
+#[derive(Subcommand)]
+enum Commands {
+    /// Stream standalone host hardware telemetry into the spool without a compute job.
+    Sandbox(sandbox::SandboxArgs),
 }
 #[derive(Clone)]
 struct App {
@@ -459,16 +468,25 @@ async fn shutdown() {
 #[tokio::main]
 async fn main() -> Result<()> {
     let settings = Settings::parse();
+    if let Some(Commands::Sandbox(args)) = settings.command {
+        return sandbox::run(args).await;
+    }
+    let spool = settings
+        .spool
+        .ok_or_else(|| anyhow::anyhow!("--spool or VISUALIS_SPOOL is required"))?;
+    let token = settings
+        .token
+        .ok_or_else(|| anyhow::anyhow!("--token or VISUALIS_SOURCE_TOKEN is required"))?;
     ensure!(
-        (32..=256).contains(&settings.token.len())
-            && settings.token.bytes().all(|b| b.is_ascii_graphic()),
+        (32..=256).contains(&token.len())
+            && token.bytes().all(|b| b.is_ascii_graphic()),
         "source token must have 32–256 printable non-space ASCII characters"
     );
-    fs::create_dir_all(&settings.spool)?;
-    directory(&settings.spool)?;
+    fs::create_dir_all(&spool)?;
+    directory(&spool)?;
     let state = App {
-        root: settings.spool.canonicalize()?,
-        token: Arc::from(settings.token),
+        root: spool.canonicalize()?,
+        token: Arc::from(token),
         resources: Default::default(),
         resource_period: Duration::from_secs(settings.host_monitor_seconds.max(5)),
         inventory_delivery: Default::default(),

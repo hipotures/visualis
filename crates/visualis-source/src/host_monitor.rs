@@ -46,7 +46,7 @@ fn gpu_key(uuid: &str) -> String {
     uuid.to_owned()
 }
 
-fn label(value: &str) -> Option<&str> {
+pub(crate) fn label(value: &str) -> Option<&str> {
     let value = value.trim();
     (!value.is_empty() && value != "[N/A]" && value.len() <= 256).then_some(value)
 }
@@ -166,7 +166,7 @@ fn gpu_readings() -> Result<Vec<Reading>> {
     Ok(cards)
 }
 
-fn cpu_inventory(text: &str) -> (Option<String>, Option<usize>) {
+pub(crate) fn cpu_inventory(text: &str) -> (Option<String>, Option<usize>) {
     let mut model = None;
     let mut cores = BTreeSet::new();
     let mut complete = true;
@@ -195,7 +195,7 @@ fn cpu_inventory(text: &str) -> (Option<String>, Option<usize>) {
         (complete && !cores.is_empty()).then_some(cores.len()),
     )
 }
-fn cpu_ticks(text: &str) -> Option<(u64, u64, usize)> {
+pub(crate) fn cpu_ticks(text: &str) -> Option<(u64, u64, usize)> {
     let line = text.lines().find(|l| l.starts_with("cpu "))?;
     let v: Vec<u64> = line
         .split_whitespace()
@@ -221,7 +221,10 @@ fn cpu_ticks(text: &str) -> Option<(u64, u64, usize)> {
         .count();
     Some((total, idle, logical))
 }
-fn cpu_pct(previous: Option<(u64, u64, usize)>, current: Option<(u64, u64, usize)>) -> Option<f64> {
+pub(crate) fn cpu_pct(
+    previous: Option<(u64, u64, usize)>,
+    current: Option<(u64, u64, usize)>,
+) -> Option<f64> {
     let (pt, pi, pn) = previous?;
     let (ct, ci, cn) = current?;
     if pn != cn {
@@ -234,7 +237,7 @@ fn cpu_pct(previous: Option<(u64, u64, usize)>, current: Option<(u64, u64, usize
     }
     Some(100.0 * (total - idle) as f64 / total as f64)
 }
-fn memory(text: &str) -> Option<(u64, u64)> {
+pub(crate) fn memory(text: &str) -> Option<(u64, u64)> {
     let field = |key: &str| {
         text.lines().find_map(|line| {
             let (k, rest) = line.split_once(':')?;
@@ -251,7 +254,7 @@ fn memory(text: &str) -> Option<(u64, u64)> {
     }
     Some((total, total - available))
 }
-fn load_average(text: &str) -> Option<f64> {
+pub(crate) fn load_average(text: &str) -> Option<f64> {
     number(text.split_whitespace().next()?)
 }
 
