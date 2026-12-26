@@ -149,6 +149,8 @@ assert.deepEqual(widgetById('visualis_resources_host_ccd_l3_used').option.series
 assert.deepEqual(widgetById('visualis_resources_host_ccd_mbm').option.series.map(s=>s.name),['CCD0 (96 MiB)','CCD1 (32 MiB)']);
 assert.deepEqual(widgetById('visualis_resources_host_cpu_temp').option.series.map(s=>s.name),['Tctl','Tccd1 (CCD0)','Tccd2 (CCD1)']);
 assert.deepEqual(widgetById('visualis_resources_host_cpu_power').option.series.map(s=>s.name),['PkgWatt','CorWatt']);
+assert.equal(widgetById('visualis_resources_host_cpu_pct').option.series[0].showSymbol,false);
+assert.equal(widgetById('visualis_resources_host_cpu_temp').option.series[0].showSymbol,false);
 assert.equal(hwModel.rows.get('visualis_resources_host_hw')[0].util_ccd0,null);
 assert.equal(hwModel.rows.get('visualis_resources_host_hw')[1].util_ccd0,78.4);
 assert.equal(hwModel.rows.get('visualis_resources_host_hw')[1].l3_ccd1,31.0);

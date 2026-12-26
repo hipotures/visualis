@@ -130,7 +130,7 @@ function withResources(definition,datasets,rows,measurements,sinceMs) {
       widgetIds.add(id);
       widgets.push({id,title:label,kind:'chart',datasets:[dataset],option:{
         xAxis:{type:'time'},yAxis:{type:'value',name:unit,min:0,...(unit==='%'&&{max:100})},
-        series:[{type:'line',name:label,symbolSize:4,connectNulls:false,encode:{x:'time',y:field}}]
+        series:[{type:'line',name:label,showSymbol:false,symbolSize:4,connectNulls:false,encode:{x:'time',y:field}}]
       }});
       return id;
     });
@@ -256,7 +256,7 @@ function withResources(definition,datasets,rows,measurements,sinceMs) {
         xAxis:{type:'time'},
         yAxis:{type:'value',name:chart.unit,min:0,...(chart.max!=null&&{max:chart.max})},
         series:chart.series.map(({col,label})=>({
-          type:'line',name:label,symbolSize:4,connectNulls:false,encode:{x:'time',y:col}
+          type:'line',name:label,showSymbol:false,symbolSize:4,connectNulls:false,encode:{x:'time',y:col}
         }))
       }});
       hostPanel.widgets.push(id);
@@ -432,6 +432,7 @@ function seriesOption(option,t) {
   }
   option.series.forEach((s,i)=>{
     if(s.type==='line'){
+      s.showSymbol??=false;
       s.emphasis={...s.emphasis,disabled:true};
       s.lineStyle={width:1.75,type:['solid','dashed','dotted','dashed'][i%4],...s.lineStyle};
       if(s.areaStyle)s.areaStyle={opacity:Number(css('chart-fill-opacity')),...s.areaStyle};
