@@ -347,6 +347,23 @@ fn format_summary_line(id: &str, observed_at: &str, resources: &Value) -> String
             parts.push(format!("bw={}MB/s", vals.join("/")));
         }
     }
+    if let Some(gpus) = resources["gpus"].as_object() {
+        for (i, (_key, g)) in gpus.iter().enumerate() {
+            let mut gparts = Vec::new();
+            if let Some(u) = g["util_pct"].as_f64() {
+                gparts.push(format!("{u:.0}%"));
+            }
+            if let Some(t) = g["temp_c"].as_f64() {
+                gparts.push(format!("{t:.0}C"));
+            }
+            if let Some(w) = g["power_w"].as_f64() {
+                gparts.push(format!("{w:.0}W"));
+            }
+            if !gparts.is_empty() {
+                parts.push(format!("gpu{i}={}", gparts.join("/")));
+            }
+        }
+    }
     parts.join("  ")
 }
 
@@ -354,6 +371,7 @@ struct Sampler {
     prev_cpu: Option<(u64, u64, usize)>,
     cpu_info: (Option<String>, Option<usize>),
     hw: HwMonitor,
+    gpu: host_monitor::GpuSampler,
 }
 
 impl Sampler {
@@ -362,6 +380,7 @@ impl Sampler {
             prev_cpu: None,
             cpu_info: (None, None),
             hw: HwMonitor::new(),
+            gpu: host_monitor::GpuSampler::new(),
         }
     }
 
@@ -395,13 +414,18 @@ impl Sampler {
         let load = fs::read_to_string("/proc/loadavg")
             .ok()
             .and_then(|s| host_monitor::load_average(&s));
+        let (gpus_raw, gpu_inventory) = self.gpu.sample();
+        let gpus: serde_json::Map<String, Value> = gpus_raw
+            .into_iter()
+            .map(|(uuid, values)| (host_monitor::gpu_key(&uuid), values))
+            .collect();
 
         let mut inventory = json!({
             "cpu_model": self.cpu_info.0.as_deref().and_then(host_monitor::label),
             "physical_cores": self.cpu_info.1,
             "logical_cpus": current.map(|c| c.2),
             "ram_total_gib": mem.map(|(total, _)| total as f64 / 1048576.0),
-            "gpus": {},
+            "gpus": gpu_inventory,
         });
         if let Some(l3_domains) = self.hw.l3_inventory() {
             inventory["l3_domains"] = json!(l3_domains);
@@ -413,7 +437,7 @@ impl Sampler {
             "load_1m": load,
             "ram_used_gib": mem.map(|(_, used)| used as f64 / 1048576.0),
             "ram_pct": mem.map(|(total, used)| 100.0 * used as f64 / total as f64),
-            "gpus": {},
+            "gpus": gpus,
             "inventory": inventory,
         });
         if let (Some(obj), Ok(Value::Object(hw_fields))) =
@@ -561,7 +585,14 @@ mod tests {
             "load_1m": 1.2,
             "ram_used_gib": 8.0,
             "ram_pct": 12.5,
-            "gpus": {},
+            "gpus": {
+                "GPU-9d42ff8eddc05a2d": {
+                    "util_pct": 12.0,
+                    "vram_used_mib": 512.0,
+                    "temp_c": 42.0,
+                    "power_w": 45.0
+                }
+            },
             "ccd_util_pct": { "ccd0": 20.0, "ccd1": 5.0 },
             "ccd_freq_mhz": { "ccd0": 4800.0, "ccd1": 3200.0 },
             "cpu_temp_c": { "tctl": 55.0, "tccd1": 45.0, "tccd2": 40.0 },
@@ -572,7 +603,12 @@ mod tests {
                 "physical_cores": 16,
                 "logical_cpus": 32,
                 "ram_total_gib": 64.0,
-                "gpus": {},
+                "gpus": {
+                    "GPU-9d42ff8eddc05a2d": {
+                        "model": "Test GPU",
+                        "vram_total_mib": 24564
+                    }
+                },
                 "l3_domains": [
                     { "id": "ccd0", "label": "CCD0 (96 MiB)", "l3_size_kib": 98304, "physical_cores": 8, "logical_cpus": 16 },
                     { "id": "ccd1", "label": "CCD1 (32 MiB)", "l3_size_kib": 32768, "physical_cores": 8, "logical_cpus": 16 }

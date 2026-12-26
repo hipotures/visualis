@@ -27,7 +27,7 @@ struct Reading {
     values: [Option<f64>; GPU_METRICS.len()],
 }
 
-fn gpu_key(uuid: &str) -> String {
+pub(crate) fn gpu_key(uuid: &str) -> String {
     // Normalize NVIDIA UUIDs to a compact, stable key across source restarts.
     let mut suffix: String = uuid
         .chars()
@@ -258,6 +258,79 @@ pub(crate) fn load_average(text: &str) -> Option<f64> {
     number(text.split_whitespace().next()?)
 }
 
+pub(crate) struct GpuSampler {
+    inventory: Map<String, Value>,
+    inventory_at: Option<(Instant, BTreeSet<String>)>,
+}
+
+impl GpuSampler {
+    pub(crate) fn new() -> Self {
+        Self {
+            inventory: Map::new(),
+            inventory_at: None,
+        }
+    }
+
+    pub(crate) fn sample(&mut self) -> (Map<String, Value>, &Map<String, Value>) {
+        let gpus = match gpu_readings() {
+            Ok(devices) => {
+                let active = devices.iter().map(|card| card.uuid.clone()).collect();
+                if self.inventory_at.as_ref().is_none_or(|(time, ids)| {
+                    ids != &active
+                        || (!devices.is_empty() && time.elapsed() >= Duration::from_secs(600))
+                }) {
+                    if devices.is_empty() {
+                        self.inventory_at = Some((Instant::now(), active));
+                    } else {
+                        match nvidia(&[INVENTORY_QUERY, CSV]).and_then(|raw| {
+                            let inventory = parse_gpu_inventory(&raw)?;
+                            ensure!(
+                                devices
+                                    .iter()
+                                    .all(|card| inventory.contains_key(card.uuid.as_str())),
+                                "NVIDIA inventory changed during sampling"
+                            );
+                            for card in &devices {
+                                let (name, capacity) = inventory[card.uuid.as_str()];
+                                let key = gpu_key(&card.uuid);
+                                if self.inventory.len() < 64 || self.inventory.contains_key(&key) {
+                                    self.inventory.insert(
+                                        key,
+                                        json!({
+                                            "model": label(name), "vram_total_mib": capacity,
+                                        }),
+                                    );
+                                }
+                            }
+                            Ok(())
+                        }) {
+                            Ok(()) => self.inventory_at = Some((Instant::now(), active)),
+                            Err(error) => eprintln!("GPU inventory: {error:#}"),
+                        }
+                    }
+                }
+                devices
+                    .into_iter()
+                    .map(|card| {
+                        let metrics: Map<String, Value> = GPU_METRICS
+                            .into_iter()
+                            .zip(card.values)
+                            .map(|(field, value)| (field.to_owned(), json!(value)))
+                            .collect();
+                        (card.uuid, Value::Object(metrics))
+                    })
+                    .collect::<Map<String, Value>>()
+            }
+            Err(error) => {
+                eprintln!("GPU telemetry: {error:#}");
+                self.inventory_at = None;
+                Map::new()
+            }
+        };
+        (gpus, &self.inventory)
+    }
+}
+
 pub fn run(history: History, period: Duration) {
     if !cfg!(target_os = "linux") {
         eprintln!("experiment resource monitoring requires Linux");
@@ -266,8 +339,7 @@ pub fn run(history: History, period: Duration) {
     let mut previous = None;
     let mut cpu = (None, None);
     let mut hw = HwMonitor::new();
-    let mut gpu_inventory = Map::new();
-    let mut inventory_at: Option<(Instant, BTreeSet<String>)> = None;
+    let mut gpu = GpuSampler::new();
     loop {
         let start = Instant::now();
         let now = Utc::now();
@@ -287,61 +359,7 @@ pub fn run(history: History, period: Duration) {
         let load = fs::read_to_string("/proc/loadavg")
             .ok()
             .and_then(|s| load_average(&s));
-        let gpus = match gpu_readings() {
-            Ok(devices) => {
-                let active = devices.iter().map(|card| card.uuid.clone()).collect();
-                if inventory_at.as_ref().is_none_or(|(time, ids)| {
-                    ids != &active
-                        || (!devices.is_empty() && time.elapsed() >= Duration::from_secs(600))
-                }) {
-                    if devices.is_empty() {
-                        inventory_at = Some((Instant::now(), active));
-                    } else {
-                        match nvidia(&[INVENTORY_QUERY, CSV]).and_then(|raw| {
-                            let inventory = parse_gpu_inventory(&raw)?;
-                            ensure!(
-                                devices
-                                    .iter()
-                                    .all(|card| inventory.contains_key(card.uuid.as_str())),
-                                "NVIDIA inventory changed during sampling"
-                            );
-                            for card in &devices {
-                                let (name, capacity) = inventory[card.uuid.as_str()];
-                                let key = gpu_key(&card.uuid);
-                                if gpu_inventory.len() < 64 || gpu_inventory.contains_key(&key) {
-                                    gpu_inventory.insert(
-                                        key,
-                                        json!({
-                                            "model": label(name), "vram_total_mib": capacity,
-                                        }),
-                                    );
-                                }
-                            }
-                            Ok(())
-                        }) {
-                            Ok(()) => inventory_at = Some((Instant::now(), active)),
-                            Err(error) => eprintln!("GPU inventory: {error:#}"),
-                        }
-                    }
-                }
-                devices
-                    .into_iter()
-                    .map(|card| {
-                        let metrics: Map<String, Value> = GPU_METRICS
-                            .into_iter()
-                            .zip(card.values)
-                            .map(|(field, value)| (field.to_owned(), json!(value)))
-                            .collect();
-                        (card.uuid, Value::Object(metrics))
-                    })
-                    .collect::<Map<String, Value>>()
-            }
-            Err(error) => {
-                eprintln!("GPU telemetry: {error:#}");
-                inventory_at = None;
-                Map::new()
-            }
-        };
+        let (gpus, gpu_inventory) = gpu.sample();
         let mut inventory = json!({
             "cpu_model": cpu.0.as_deref().and_then(label),
             "physical_cores": cpu.1,

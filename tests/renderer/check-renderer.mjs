@@ -139,9 +139,14 @@ test.measurements=[
   }}
 ];
 const hwModel=archiveModel(test);
-const hostPanel=hwModel.definition.layout.at(-1).panels[0];
-assert.equal(hostPanel.columns,2);
-assert.equal(hostPanel.widgets.length,10);
+const systemPanel=hwModel.definition.layout.at(-1).panels[0];
+const cpuPanel=hwModel.definition.layout.at(-1).panels[1];
+assert.equal(systemPanel.title,'System · 64 GiB RAM');
+assert.equal(systemPanel.columns,2);
+assert.equal(systemPanel.widgets.length,4);
+assert.equal(cpuPanel.title,'Fixture Dual CCD · 16 cores · 32 logical CPUs');
+assert.equal(cpuPanel.columns,2);
+assert.equal(cpuPanel.widgets.length,6);
 const widgetById=id=>hwModel.definition.widgets.find(w=>w.id===id);
 assert.deepEqual(widgetById('visualis_resources_host_ccd_util').option.series.map(s=>s.name),['CCD0 (96 MiB)','CCD1 (32 MiB)']);
 assert.deepEqual(widgetById('visualis_resources_host_ccd_freq').option.series.map(s=>s.name),['CCD0 (96 MiB)','CCD1 (32 MiB)']);

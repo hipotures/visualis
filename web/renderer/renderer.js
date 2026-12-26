@@ -142,11 +142,16 @@ function withResources(definition,datasets,rows,measurements,sinceMs) {
     inventory?.logical_cpus!=null&&inventory.logical_cpus+' logical CPUs',
     inventory?.ram_total_gib!=null&&capacity(inventory.ram_total_gib)+' RAM'
   ].filter(Boolean).join(' · ');
-  addPanel('host',hostTitle,[
-    ['cpu_pct','CPU utilization','%'],['load_1m','Load average (1 min)',''],
-    ['ram_used_gib','RAM used','GiB'],['ram_pct','RAM utilization','%']
-  ],m=>m.resources);
-  // Add optional multi-series Linux/AMD hardware charts into the same 2-column Host panel.
+  const systemTitle=[
+    'System',
+    inventory?.ram_total_gib!=null&&capacity(inventory.ram_total_gib)+' RAM'
+  ].filter(Boolean).join(' · ');
+  const processorTitle=[
+    inventory?.cpu_model||'Processor',
+    inventory?.physical_cores!=null&&inventory.physical_cores+' cores',
+    inventory?.logical_cpus!=null&&inventory.logical_cpus+' logical CPUs'
+  ].filter(Boolean).join(' · ');
+  // Build optional multi-series Linux/AMD processor charts in their own panel, separate from system and GPU.
   const domainLabels=new Map((inventory?.l3_domains||[]).map(d=>[d.id,d.label]));
   const ccdKeysFor=field=>{
     const keys=new Set();
@@ -238,6 +243,10 @@ function withResources(definition,datasets,rows,measurements,sinceMs) {
     }
     hwCharts.push({id:'cpu_power',title:'CPU power',unit:'W',series});
   }
+  addPanel('host',hwCharts.length?systemTitle:hostTitle,[
+    ['cpu_pct','CPU utilization','%'],['load_1m','Load average (1 min)',''],
+    ['ram_used_gib','RAM used','GiB'],['ram_pct','RAM utilization','%']
+  ],m=>m.resources);
   if(hwCharts.length){
     const hwDataset=nextId(datasets,'visualis_resources_host_hw');
     datasets.set(hwDataset,{id:hwDataset,mode:'append',dimensions:[
@@ -248,7 +257,7 @@ function withResources(definition,datasets,rows,measurements,sinceMs) {
       time:m.observed_at,
       ...Object.fromEntries(hwDims.map(d=>[d.id,d.get(m)]))
     })));
-    const hostPanel=panels[0];
+    const hwPanelWidgets=[];
     for(const chart of hwCharts){
       const id=nextId(widgetIds,'visualis_resources_host_'+chart.id);
       widgetIds.add(id);
@@ -259,8 +268,9 @@ function withResources(definition,datasets,rows,measurements,sinceMs) {
           type:'line',name:label,showSymbol:false,symbolSize:4,connectNulls:false,encode:{x:'time',y:col}
         }))
       }});
-      hostPanel.widgets.push(id);
+      hwPanelWidgets.push(id);
     }
+    panels.push({title:processorTitle,columns:2,widgets:hwPanelWidgets});
   }
   const devices=new Map();
   for(const m of readings) for(const [id,sample] of Object.entries(m.resources.gpus||{})){
