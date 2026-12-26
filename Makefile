@@ -1,4 +1,7 @@
-.PHONY: install install-local doctor skill
+.PHONY: install install-local install-rapl-udev doctor skill
+
+RAPL_RULE := /etc/udev/rules.d/99-rapl-read.rules
+RAPL_GROUP ?= $(shell id -gn "$${SUDO_USER:-$$USER}")
 
 install:
 	git pull --ff-only
@@ -6,6 +9,16 @@ install:
 
 install-local:
 	bash scripts/install.sh $(if $(BIND),--bind "$(BIND)") $(if $(filter 1,$(NO_LINGER)),--no-linger)
+	@if [ -e /sys/class/powercap/intel-rapl:0/energy_uj ] && [ ! -r /sys/class/powercap/intel-rapl:0/energy_uj ]; then \
+		echo "Hint: run 'make install-rapl-udev' to enable CPU power (PkgWatt/CorWatt) telemetry."; \
+	fi
+
+install-rapl-udev:
+	@echo 'ACTION=="add|change", SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="/bin/sh -c '\''chgrp $(RAPL_GROUP) /sys%p/energy_uj && chmod 0440 /sys%p/energy_uj'\''"' \
+		| sudo tee $(RAPL_RULE) > /dev/null
+	sudo udevadm control --reload-rules
+	sudo udevadm trigger --subsystem-match=powercap --action=change
+	sudo udevadm settle
 
 doctor:
 	"$${HOME}/.local/bin/visualis" doctor

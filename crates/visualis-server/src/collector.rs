@@ -48,6 +48,7 @@ async fn request(
     let mut response = req
         .bearer_auth(&s.token)
         .header("X-Visualis-Resource-Telemetry", "2")
+        .header("X-Visualis-Host-Hw-Telemetry", "1")
         .send()
         .await?
         .error_for_status()?;

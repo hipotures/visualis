@@ -146,6 +146,102 @@ function withResources(definition,datasets,rows,measurements,sinceMs) {
     ['cpu_pct','CPU utilization','%'],['load_1m','Load average (1 min)',''],
     ['ram_used_gib','RAM used','GiB'],['ram_pct','RAM utilization','%']
   ],m=>m.resources);
+  // Add optional multi-series Linux/AMD hardware charts into the same 2-column Host panel.
+  const domainLabels=new Map((inventory?.l3_domains||[]).map(d=>[d.id,d.label]));
+  const ccdKeysFor=field=>{
+    const keys=new Set();
+    for(const m of readings){
+      const map=m.resources?.[field];
+      if(map&&typeof map==='object')for(const [k,v] of Object.entries(map))if(v!=null)keys.add(k);
+    }
+    return [...keys].sort((a,b)=>sortCollator.compare(a,b));
+  };
+  const ccdUtilKeys=ccdKeysFor('ccd_util_pct');
+  const ccdFreqKeys=ccdKeysFor('ccd_freq_mhz');
+  const tempKeys=ccdKeysFor('cpu_temp_c').sort((a,b)=>{
+    if(a==='tctl')return -1;
+    if(b==='tctl')return 1;
+    return sortCollator.compare(a,b);
+  });
+  const hasPkgWatt=readings.some(m=>m.resources?.pkg_watt!=null);
+  const hasCorWatt=readings.some(m=>m.resources?.cor_watt!=null);
+  const hwDims=[];
+  const hwCharts=[];
+  const ccdLabel=(key,single)=>{
+    if(single)return 'CPU';
+    return domainLabels.get(key)||key.toUpperCase();
+  };
+  const tempLabel=key=>{
+    if(key==='tctl')return 'Tctl';
+    const ccd=key.match(/^tccd(\d+)$/);
+    if(ccd){
+      const n=Number(ccd[1]);
+      const ccdCount=Math.max(ccdUtilKeys.length,ccdFreqKeys.length,inventory?.l3_domains?.length||0);
+      return ccdCount>=2?`Tccd${n} (CCD${n-1})`:`Tccd${n}`;
+    }
+    return key.replace(/_/g,' ').replace(/^[a-z]/,c=>c.toUpperCase());
+  };
+  if(ccdUtilKeys.length>=2){
+    const series=ccdUtilKeys.map(key=>{
+      const col='util_'+key, label=ccdLabel(key,false);
+      hwDims.push({id:col,label,unit:'%',type:'number',nullable:true,precision:2,get:m=>m.resources?.ccd_util_pct?.[key]??null});
+      return {col,label};
+    });
+    hwCharts.push({id:'ccd_util',title:'CCD utilization',unit:'%',max:100,series});
+  }
+  if(ccdFreqKeys.length>=1){
+    const single=ccdFreqKeys.length===1;
+    const series=ccdFreqKeys.map(key=>{
+      const col='freq_'+key, label=ccdLabel(key,single);
+      hwDims.push({id:col,label,unit:'MHz',type:'number',nullable:true,precision:0,get:m=>m.resources?.ccd_freq_mhz?.[key]??null});
+      return {col,label};
+    });
+    hwCharts.push({id:'ccd_freq',title:'CPU frequency',unit:'MHz',series});
+  }
+  if(tempKeys.length>=1){
+    const series=tempKeys.map(key=>{
+      const col='temp_'+key, label=tempLabel(key);
+      hwDims.push({id:col,label,unit:'°C',type:'number',nullable:true,precision:1,get:m=>m.resources?.cpu_temp_c?.[key]??null});
+      return {col,label};
+    });
+    hwCharts.push({id:'cpu_temp',title:'CPU temperature',unit:'°C',series});
+  }
+  if(hasPkgWatt||hasCorWatt){
+    const series=[];
+    if(hasPkgWatt){
+      hwDims.push({id:'pkg_watt',label:'PkgWatt',unit:'W',type:'number',nullable:true,precision:1,get:m=>m.resources?.pkg_watt??null});
+      series.push({col:'pkg_watt',label:'PkgWatt'});
+    }
+    if(hasCorWatt){
+      hwDims.push({id:'cor_watt',label:'CorWatt',unit:'W',type:'number',nullable:true,precision:1,get:m=>m.resources?.cor_watt??null});
+      series.push({col:'cor_watt',label:'CorWatt'});
+    }
+    hwCharts.push({id:'cpu_power',title:'CPU power',unit:'W',series});
+  }
+  if(hwCharts.length){
+    const hwDataset=nextId(datasets,'visualis_resources_host_hw');
+    datasets.set(hwDataset,{id:hwDataset,mode:'append',dimensions:[
+      {id:'time',type:'time'},
+      ...hwDims.map(({id,label,unit,type,nullable,precision})=>({id,label,unit,type,nullable,precision}))
+    ]});
+    rows.set(hwDataset,visible.map(m=>({
+      time:m.observed_at,
+      ...Object.fromEntries(hwDims.map(d=>[d.id,d.get(m)]))
+    })));
+    const hostPanel=panels[0];
+    for(const chart of hwCharts){
+      const id=nextId(widgetIds,'visualis_resources_host_'+chart.id);
+      widgetIds.add(id);
+      widgets.push({id,title:chart.title,kind:'chart',datasets:[hwDataset],option:{
+        xAxis:{type:'time'},
+        yAxis:{type:'value',name:chart.unit,min:0,...(chart.max!=null&&{max:chart.max})},
+        series:chart.series.map(({col,label})=>({
+          type:'line',name:label,symbolSize:4,connectNulls:false,encode:{x:'time',y:col}
+        }))
+      }});
+      hostPanel.widgets.push(id);
+    }
+  }
   const devices=new Map();
   for(const m of readings) for(const [id,sample] of Object.entries(m.resources.gpus||{})){
     const key=gpuKey(id);

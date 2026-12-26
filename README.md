@@ -7,6 +7,7 @@ them to the central server, which persists history in SQLite before acknowledgin
 [Open the interactive demo](https://hipotures.github.io/visualis/) to explore 15 public flip-graph searches across three sessions.
 
 - [Install the source and CLI](docs/installation.md)
+  (optional: run `make install-rapl-udev` once on Linux hosts to grant read access to `powercap` RAPL `energy_uj` for CPU `PkgWatt`/`CorWatt` telemetry)
 - [Instrument an experiment with the Visualis skill](skills/visualis/SKILL.md)
 - [Protocol, schemas and examples](protocol/README.md)
 - [Build and test the Rust workspace](crates/README.md)

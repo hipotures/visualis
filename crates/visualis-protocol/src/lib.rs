@@ -442,7 +442,22 @@ pub const GPU_METRICS: [&str; 12] = [
 
 fn validate_resources(v: &Value, observed_ms: i64) -> Result<()> {
     let fields = ["cpu_pct", "load_1m", "ram_used_gib", "ram_pct"];
-    object(v, &["sampled_at", "gpus"], &["cpu_pct", "load_1m", "ram_used_gib", "ram_pct", "inventory"])?;
+    object(
+        v,
+        &["sampled_at", "gpus"],
+        &[
+            "cpu_pct",
+            "load_1m",
+            "ram_used_gib",
+            "ram_pct",
+            "inventory",
+            "ccd_util_pct",
+            "ccd_freq_mhz",
+            "cpu_temp_c",
+            "pkg_watt",
+            "cor_watt",
+        ],
+    )?;
     ensure!(
         time_ms(&v["sampled_at"])? <= observed_ms,
         "resource reading is newer than observation"
@@ -464,6 +479,27 @@ fn validate_resources(v: &Value, observed_ms: i64) -> Result<()> {
             },
         )?;
     }
+    for field in ["pkg_watt", "cor_watt"] {
+        if let Some(val) = v.get(field) {
+            metric(val, f64::MAX)?;
+        }
+    }
+    for (field, max) in [
+        ("ccd_util_pct", 100.0),
+        ("ccd_freq_mhz", f64::MAX),
+        ("cpu_temp_c", f64::MAX),
+    ] {
+        if let Some(val) = v.get(field)
+            && !val.is_null()
+        {
+            let map = val.as_object().with_context(|| format!("expected {field} map"))?;
+            ensure!(map.len() <= 64, "too many entries in {field}");
+            for (k, entry) in map {
+                ensure!(valid_id(k), "invalid key in {field}");
+                metric(entry, max)?;
+            }
+        }
+    }
     let gpus = v["gpus"].as_object().context("expected GPU map")?;
     ensure!(gpus.len() <= 64, "too many GPUs");
     for (gpu, values) in gpus {
@@ -477,7 +513,11 @@ fn validate_resources(v: &Value, observed_ms: i64) -> Result<()> {
         }
     }
     if let Some(inventory) = v.get("inventory") {
-        object(inventory, &["cpu_model", "physical_cores", "logical_cpus", "ram_total_gib", "gpus"], &[])?;
+        object(
+            inventory,
+            &["cpu_model", "physical_cores", "logical_cpus", "ram_total_gib", "gpus"],
+            &["l3_domains"],
+        )?;
         let label = |value: &Value| -> Result<()> {
             ensure!(value.is_null() || value.as_str().is_some_and(|s| !s.is_empty() && s.len() <= 256),
                 "invalid hardware label");
@@ -489,6 +529,36 @@ fn validate_resources(v: &Value, observed_ms: i64) -> Result<()> {
                 "invalid CPU count");
         }
         metric(&inventory["ram_total_gib"], f64::MAX)?;
+        if let Some(domains) = inventory.get("l3_domains")
+            && !domains.is_null()
+        {
+            let domains = array(domains)?;
+            ensure!(domains.len() <= 64, "too many L3 domains");
+            let mut seen_domains = BTreeSet::new();
+            for domain in domains {
+                object(
+                    domain,
+                    &["id", "label"],
+                    &["l3_size_kib", "physical_cores", "logical_cpus"],
+                )?;
+                let dom_id = id(&domain["id"])?;
+                ensure!(seen_domains.insert(dom_id), "duplicate L3 domain ID");
+                ensure!(
+                    text(&domain["label"])
+                        .is_ok_and(|s| !s.is_empty() && s.len() <= 64),
+                    "invalid L3 domain label"
+                );
+                for field in ["l3_size_kib", "physical_cores", "logical_cpus"] {
+                    if let Some(val) = domain.get(field) {
+                        ensure!(
+                            val.is_null()
+                                || val.as_u64().is_some_and(|n| n <= 1_000_000_000),
+                            "invalid L3 domain count"
+                        );
+                    }
+                }
+            }
+        }
         let cards = inventory["gpus"].as_object().context("expected inventory GPU map")?;
         ensure!(cards.len() <= 64, "too many inventory GPUs");
         for (gpu, card) in cards {
@@ -665,5 +735,53 @@ mod tests {
             .unwrap()
             .push(serde_json::json!("rank"));
         assert!(validate_definition(&d).is_err());
+    }
+    #[test]
+    fn validates_optional_host_hardware_telemetry_and_legacy_resources() {
+        let d: Value = serde_json::from_str(include_str!(
+            "../../../protocol/examples/demo-tensor/definition.json"
+        ))
+        .unwrap();
+        let base: Value = serde_json::from_str(include_str!(
+            "../../../protocol/examples/demo-tensor/measurement.json"
+        ))
+        .unwrap();
+        let mut legacy = base.clone();
+        legacy["resources"] = serde_json::json!({
+            "sampled_at": base["observed_at"],
+            "cpu_pct": 25.0,
+            "load_1m": 1.5,
+            "ram_used_gib": 4.0,
+            "ram_pct": 12.5,
+            "gpus": {},
+            "inventory": {
+                "cpu_model": "Legacy CPU",
+                "physical_cores": 8,
+                "logical_cpus": 16,
+                "ram_total_gib": 32.0,
+                "gpus": {}
+            }
+        });
+        validate_measurement(&legacy, &d).unwrap();
+
+        let mut modern = legacy.clone();
+        modern["resources"]["ccd_util_pct"] = serde_json::json!({"ccd0": 80.5, "ccd1": 14.2});
+        modern["resources"]["ccd_freq_mhz"] = serde_json::json!({"ccd0": 5100.0, "ccd1": 3400.0});
+        modern["resources"]["cpu_temp_c"] = serde_json::json!({"tctl": 62.5, "tccd1": 55.0, "tccd2": 44.25});
+        modern["resources"]["pkg_watt"] = serde_json::json!(98.5);
+        modern["resources"]["cor_watt"] = serde_json::json!(67.2);
+        modern["resources"]["inventory"]["l3_domains"] = serde_json::json!([
+            {"id": "ccd0", "label": "CCD0 (96 MiB)", "l3_size_kib": 98304, "physical_cores": 8, "logical_cpus": 16},
+            {"id": "ccd1", "label": "CCD1 (32 MiB)", "l3_size_kib": 32768, "physical_cores": 8, "logical_cpus": 16}
+        ]);
+        validate_measurement(&modern, &d).unwrap();
+
+        let mut bad_pct = modern.clone();
+        bad_pct["resources"]["ccd_util_pct"]["ccd0"] = serde_json::json!(101.0);
+        assert!(validate_measurement(&bad_pct, &d).is_err());
+
+        let mut bad_power = modern.clone();
+        bad_power["resources"]["pkg_watt"] = serde_json::json!(-1.0);
+        assert!(validate_measurement(&bad_power, &d).is_err());
     }
 }

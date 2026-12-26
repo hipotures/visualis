@@ -1,4 +1,5 @@
 //! Host-wide Linux readings attached to experiment measurements by visualis-source.
+use crate::host_hw::HwMonitor;
 use anyhow::{Context, Result, ensure};
 use chrono::Utc;
 use visualis_protocol::GPU_METRICS;
@@ -261,14 +262,14 @@ pub fn run(history: History, period: Duration) {
     }
     let mut previous = None;
     let mut cpu = (None, None);
+    let mut hw = HwMonitor::new();
     let mut gpu_inventory = Map::new();
     let mut inventory_at: Option<(Instant, BTreeSet<String>)> = None;
     loop {
         let start = Instant::now();
         let now = Utc::now();
-        let current = fs::read_to_string("/proc/stat")
-            .ok()
-            .and_then(|s| cpu_ticks(&s));
+        let stat_text = fs::read_to_string("/proc/stat").ok();
+        let current = stat_text.as_deref().and_then(cpu_ticks);
         let cpu_pct = cpu_pct(previous, current);
         if previous.is_none() || previous.map(|c| c.2) != current.map(|c| c.2) {
             if let Ok(text) = fs::read_to_string("/proc/cpuinfo") {
@@ -276,6 +277,7 @@ pub fn run(history: History, period: Duration) {
             }
         }
         previous = current;
+        let hw_sample = hw.sample(stat_text.as_deref(), start);
         let mem = fs::read_to_string("/proc/meminfo")
             .ok()
             .and_then(|s| memory(&s));
@@ -337,21 +339,30 @@ pub fn run(history: History, period: Duration) {
                 Map::new()
             }
         };
-        let reading = json!({
+        let mut inventory = json!({
+            "cpu_model": cpu.0.as_deref().and_then(label),
+            "physical_cores": cpu.1,
+            "logical_cpus": current.map(|c| c.2),
+            "ram_total_gib": mem.map(|(total, _)| total as f64 / 1048576.0),
+            "gpus": gpu_inventory,
+        });
+        if let Some(l3_domains) = hw.l3_inventory() {
+            inventory["l3_domains"] = json!(l3_domains);
+        }
+        let mut reading = json!({
             "sampled_at": now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
             "cpu_pct": cpu_pct,
             "load_1m": load,
             "ram_used_gib": mem.map(|(_, used)| used as f64 / 1048576.0),
             "ram_pct": mem.map(|(total, used)| 100.0 * used as f64 / total as f64),
             "gpus": gpus,
-            "inventory": {
-                "cpu_model": cpu.0.as_deref().and_then(label),
-                "physical_cores": cpu.1,
-                "logical_cpus": current.map(|c| c.2),
-                "ram_total_gib": mem.map(|(total, _)| total as f64 / 1048576.0),
-                "gpus": gpu_inventory,
-            },
+            "inventory": inventory,
         });
+        if let (Some(obj), Ok(Value::Object(hw_fields))) =
+            (reading.as_object_mut(), serde_json::to_value(&hw_sample))
+        {
+            obj.extend(hw_fields);
+        }
         {
             let mut samples = history.write().expect("resource history lock");
             samples.push_back((now.timestamp_millis(), reading));
@@ -367,7 +378,26 @@ pub fn run(history: History, period: Duration) {
     }
 }
 
+pub const HOST_HW_FIELDS: [&str; 5] = [
+    "ccd_util_pct",
+    "ccd_freq_mhz",
+    "cpu_temp_c",
+    "pkg_watt",
+    "cor_watt",
+];
+
+#[cfg(test)]
 pub fn attach(samples: &Samples, period: Duration, extended: bool, measurement: &mut Value) {
+    attach_with_hw(samples, period, extended, extended, measurement);
+}
+
+pub fn attach_with_hw(
+    samples: &Samples,
+    period: Duration,
+    extended: bool,
+    include_hw: bool,
+    measurement: &mut Value,
+) {
     if measurement.get("resources").is_some() {
         return;
     }
@@ -400,6 +430,16 @@ pub fn attach(samples: &Samples, period: Duration, extended: bool, measurement: 
             gpu.as_object_mut()
                 .expect("GPU object")
                 .retain(|field, _| GPU_METRICS[..2].contains(&field.as_str()));
+        }
+    }
+    if !include_hw {
+        if let Some(obj) = reading.as_object_mut() {
+            for field in HOST_HW_FIELDS {
+                obj.remove(field);
+            }
+            if let Some(inv) = obj.get_mut("inventory").and_then(Value::as_object_mut) {
+                inv.remove("l3_domains");
+            }
         }
     }
     measurement["resources"] = reading;
@@ -490,6 +530,76 @@ mod tests {
         );
         extended["resources"]["gpus"]["GPU-9d42ff8eddc05a2d"]["fan_pct"] = json!(101);
         assert!(visualis_protocol::validate_measurement(&extended, &definition).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn hw_telemetry_negotiates_independently_and_validates() -> Result<()> {
+        let definition: Value = serde_json::from_str(include_str!(
+            "../../../protocol/examples/demo-tensor/definition.json"
+        ))?;
+        let original: Value = serde_json::from_str(include_str!(
+            "../../../protocol/examples/demo-tensor/measurement.json"
+        ))?;
+        let at = &original["observed_at"];
+        let hw = crate::host_hw::HwSample {
+            ccd_util_pct: Some(BTreeMap::from([("ccd0".into(), 64.2), ("ccd1".into(), 12.8)])),
+            ccd_freq_mhz: Some(BTreeMap::from([("ccd0".into(), 5120.5), ("ccd1".into(), 3200.0)])),
+            cpu_temp_c: Some(BTreeMap::from([
+                ("tctl".into(), 58.25),
+                ("tccd1".into(), 49.0),
+                ("tccd2".into(), 42.5),
+            ])),
+            pkg_watt: Some(92.4),
+            cor_watt: Some(61.1),
+        };
+        let mut reading = json!({
+            "sampled_at": at,
+            "cpu_pct": 38.5,
+            "load_1m": 4.2,
+            "ram_used_gib": 12.0,
+            "ram_pct": 18.75,
+            "gpus": {},
+            "inventory": {
+                "cpu_model": "Test CPU",
+                "physical_cores": 16,
+                "logical_cpus": 32,
+                "ram_total_gib": 64.0,
+                "gpus": {},
+                "l3_domains": [
+                    {"id": "ccd0", "label": "CCD0 (96 MiB)", "l3_size_kib": 98304, "physical_cores": 8, "logical_cpus": 16},
+                    {"id": "ccd1", "label": "CCD1 (32 MiB)", "l3_size_kib": 32768, "physical_cores": 8, "logical_cpus": 16}
+                ]
+            }
+        });
+        reading
+            .as_object_mut()
+            .unwrap()
+            .extend(serde_json::to_value(&hw)?.as_object().unwrap().clone());
+        let readings = VecDeque::from([(visualis_protocol::time_ms(at)?, reading)]);
+
+        // Full negotiation (extended GPU + host HW).
+        let mut full = original.clone();
+        attach_with_hw(&readings, Duration::from_secs(30), true, true, &mut full);
+        visualis_protocol::validate_measurement(&full, &definition)?;
+        assert_eq!(full["resources"]["ccd_util_pct"]["ccd0"], 64.2);
+        assert_eq!(full["resources"]["pkg_watt"], 92.4);
+        assert_eq!(full["resources"]["inventory"]["l3_domains"][0]["id"], "ccd0");
+
+        // Older v2 collector receives inventory & extended GPU, without new host HW fields.
+        let mut v2 = original.clone();
+        attach_with_hw(&readings, Duration::from_secs(30), true, false, &mut v2);
+        visualis_protocol::validate_measurement(&v2, &definition)?;
+        assert!(v2["resources"].get("ccd_util_pct").is_none());
+        assert!(v2["resources"].get("pkg_watt").is_none());
+        assert!(v2["resources"]["inventory"].get("l3_domains").is_none());
+
+        // Legacy v1 collector receives minimal fields only.
+        let mut v1 = original;
+        attach_with_hw(&readings, Duration::from_secs(30), false, false, &mut v1);
+        visualis_protocol::validate_measurement(&v1, &definition)?;
+        assert!(v1["resources"].get("inventory").is_none());
+        assert!(v1["resources"].get("ccd_freq_mhz").is_none());
         Ok(())
     }
 }

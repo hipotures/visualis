@@ -87,6 +87,54 @@
         "ram_used_gib": {
           "$ref": "#/$defs/nonnegative"
         },
+        "ccd_util_pct": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "maxProperties": 64,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,80}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/percent"
+          }
+        },
+        "ccd_freq_mhz": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "maxProperties": 64,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,80}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/nonnegative"
+          }
+        },
+        "cpu_temp_c": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "maxProperties": 64,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,80}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/nonnegative"
+          }
+        },
+        "pkg_watt": {
+          "$ref": "#/$defs/nonnegative"
+        },
+        "cor_watt": {
+          "$ref": "#/$defs/nonnegative"
+        },
         "gpus": {
           "type": "object",
           "maxProperties": 64,
@@ -178,6 +226,56 @@
             },
             "ram_total_gib": {
               "$ref": "#/$defs/nonnegative"
+            },
+            "l3_domains": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,80}$"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "l3_size_kib": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1000000000
+                  },
+                  "physical_cores": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1000000000
+                  },
+                  "logical_cpus": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 1000000000
+                  }
+                }
+              }
             },
             "gpus": {
               "type": "object",

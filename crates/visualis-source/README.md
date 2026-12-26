@@ -81,7 +81,14 @@ clocks, fan speed, PCIe generation and width, and optional PCIe RX/TX every
 disable readings or set a different period (minimum five seconds). Linux CPU
 utilization is the interval average from /proc/stat and starts with the second
 reading. Load is the one-minute average from /proc/loadavg. Used RAM is MemTotal
-minus MemAvailable. NVIDIA readings require `timeout` and `nvidia-smi`; they
+minus MemAvailable. On Linux hosts, the source also reads pure-Rust hardware
+telemetry directly from `/proc` and `/sys` (no external tools): per-CCD
+utilization and effective frequency grouped dynamically by L3 cache domain
+(`cache/index3`), CPU temperatures from `hwmon` (`k10temp`, falling back to
+`zenpower` or `coretemp`), and CPU package/core power (`PkgWatt`/`CorWatt`) from
+`powercap` RAPL when `energy_uj` is readable (run `make install-rapl-udev` once
+on Linux hosts to grant group read access without running the daemon as root).
+Unavailable metrics are omitted silently. NVIDIA readings require `timeout` and `nvidia-smi`; they
 use stable compact device IDs with collectors that support extended telemetry.
 Model, CPU topology, RAM capacity and VRAM capacity are sent as sparse inventory
 snapshots attached to the experiment. The readings

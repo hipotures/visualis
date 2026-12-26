@@ -112,6 +112,55 @@ assert.equal(extended.rows.has('visualis_resources_gpu1'),false);
 const extendedWindow=archiveModel(test,{sinceMs:Date.parse('2026-12-16T00:00:30Z')});
 assert.equal(extendedWindow.definition.layout.at(-1).panels.at(-1).title,'Fixture GPU · 24 GiB VRAM');
 assert.equal(extendedWindow.rows.get('visualis_resources_gpu0')[0].gpu_mhz,2775);
+// Legacy host resources do not allocate extra hardware datasets or charts.
+assert.equal(withResources.rows.has('visualis_resources_host_hw'),false);
+assert.equal(withResources.definition.layout.at(-1).panels[0].widgets.length,4);
+// Asymmetric 2-CCD host with frequencies, temperatures and RAPL power.
+test.measurements=[
+  {...first,measurement_id:'hw1',observed_at:'2026-12-16T00:00:00Z',resources:{
+    cpu_pct:40,load_1m:3.2,ram_used_gib:8,ram_pct:12.5,gpus:{},
+    inventory:{cpu_model:'Fixture Dual CCD',physical_cores:16,logical_cpus:32,ram_total_gib:64,gpus:{},
+      l3_domains:[
+        {id:'ccd0',label:'CCD0 (96 MiB)',l3_size_kib:98304,physical_cores:8,logical_cpus:16},
+        {id:'ccd1',label:'CCD1 (32 MiB)',l3_size_kib:32768,physical_cores:8,logical_cpus:16}
+      ]},
+    ccd_freq_mhz:{ccd0:5020,ccd1:3410},
+    cpu_temp_c:{tctl:58.5,tccd1:49.0,tccd2:42.25}
+  }},
+  {...first,measurement_id:'hw2',observed_at:'2026-12-16T00:00:30Z',resources:{
+    cpu_pct:55,load_1m:5.0,ram_used_gib:9,ram_pct:14,gpus:{},
+    ccd_util_pct:{ccd0:78.4,ccd1:31.6},
+    ccd_freq_mhz:{ccd0:5210,ccd1:4100},
+    cpu_temp_c:{tctl:64.0,tccd1:56.5,tccd2:45.0},
+    pkg_watt:112.5,
+    cor_watt:79.2
+  }}
+];
+const hwModel=archiveModel(test);
+const hostPanel=hwModel.definition.layout.at(-1).panels[0];
+assert.equal(hostPanel.columns,2);
+assert.equal(hostPanel.widgets.length,8);
+const widgetById=id=>hwModel.definition.widgets.find(w=>w.id===id);
+assert.deepEqual(widgetById('visualis_resources_host_ccd_util').option.series.map(s=>s.name),['CCD0 (96 MiB)','CCD1 (32 MiB)']);
+assert.deepEqual(widgetById('visualis_resources_host_ccd_freq').option.series.map(s=>s.name),['CCD0 (96 MiB)','CCD1 (32 MiB)']);
+assert.deepEqual(widgetById('visualis_resources_host_cpu_temp').option.series.map(s=>s.name),['Tctl','Tccd1 (CCD0)','Tccd2 (CCD1)']);
+assert.deepEqual(widgetById('visualis_resources_host_cpu_power').option.series.map(s=>s.name),['PkgWatt','CorWatt']);
+assert.equal(hwModel.rows.get('visualis_resources_host_hw')[0].util_ccd0,null);
+assert.equal(hwModel.rows.get('visualis_resources_host_hw')[1].util_ccd0,78.4);
+assert.equal(hwModel.rows.get('visualis_resources_host_hw')[1].pkg_watt,112.5);
+// Single-CCD host omits CCD utilization chart and labels CPU frequency as 'CPU'.
+test.measurements=[
+  {...first,measurement_id:'single1',observed_at:'2026-12-16T00:00:00Z',resources:{
+    cpu_pct:20,load_1m:1.0,ram_used_gib:4,ram_pct:10,gpus:{},
+    ccd_util_pct:{ccd0:20},
+    ccd_freq_mhz:{ccd0:3800}
+  }}
+];
+const singleModel=archiveModel(test);
+assert.equal(singleModel.definition.widgets.some(w=>w.id==='visualis_resources_host_ccd_util'),false);
+assert.deepEqual(singleModel.definition.widgets.find(w=>w.id==='visualis_resources_host_ccd_freq').option.series.map(s=>s.name),['CPU']);
+assert.equal(singleModel.definition.widgets.some(w=>w.id==='visualis_resources_host_cpu_temp'),false);
+assert.equal(singleModel.definition.widgets.some(w=>w.id==='visualis_resources_host_cpu_power'),false);
 console.log('PASS: fixtures match, exact strings, precision, nulls, snapshot order, predecessor window and duplicate rejection');
 
 

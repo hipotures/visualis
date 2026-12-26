@@ -1,4 +1,5 @@
 //! Immutable-file spool transport with local experiment resource readings.
+mod host_hw;
 mod host_monitor;
 use anyhow::{Result, ensure};
 use axum::{
@@ -219,6 +220,7 @@ fn page(
     limit: usize,
     after: Option<&str>,
     extended: bool,
+    include_hw: bool,
 ) -> Result<Value> {
     use std::collections::BTreeSet;
     if !dir.try_exists()? {
@@ -275,7 +277,13 @@ fn page(
         match item {
             Ok(mut x) => {
                 let enriched = x.get("resources").is_none();
-                host_monitor::attach(&resources, a.resource_period, extended, &mut x);
+                host_monitor::attach_with_hw(
+                    &resources,
+                    a.resource_period,
+                    extended,
+                    include_hw,
+                    &mut x,
+                );
                 let inventory = enriched
                     .then(|| {
                         x.get_mut("resources")
@@ -344,6 +352,9 @@ async fn measurements(
     let extended = h
         .get("X-Visualis-Resource-Telemetry")
         .is_some_and(|version| version == "2");
+    let include_hw = extended
+        && h.get("X-Visualis-Host-Hw-Telemetry")
+            .is_some_and(|version| version == "1");
     let limit = q.limit.unwrap_or(100);
     if !valid_id(&id)
         || !(1..=MAX_BATCH_FILES).contains(&limit)
@@ -359,6 +370,7 @@ async fn measurements(
             limit,
             q.after.as_deref(),
             extended,
+            include_hw,
         )
     })
     .await
