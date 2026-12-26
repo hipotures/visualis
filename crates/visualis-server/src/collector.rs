@@ -297,12 +297,26 @@ async fn one(a: &App, s: &Source) -> Result<()> {
             continue;
         };
         if deleted(&a.db, exp).await? { continue; }
+        let has_pending = experiment["has_pending"].as_bool().unwrap_or(true);
         let mut verified = BTreeSet::new();
         for v in versions {
             let Ok(ver) = version(v) else {
                 failed = true;
                 continue;
             };
+            if !has_pending {
+                let known = sqlx::query_scalar::<_, i64>(
+                    "SELECT EXISTS(SELECT 1 FROM definitions WHERE experiment_id=? AND version=?)",
+                )
+                .bind(exp)
+                .bind(ver as i64)
+                .fetch_one(&a.db)
+                .await?
+                    != 0;
+                if known {
+                    continue;
+                }
+            }
             match import_definition(a, s, exp, ver).await {
                 Ok(()) => {
                     verified.insert(ver);
@@ -313,7 +327,7 @@ async fn one(a: &App, s: &Source) -> Result<()> {
                 }
             }
         }
-        if !verified.is_empty() {
+        if has_pending && !verified.is_empty() {
             pending.push_back(Pending {
                 exp,
                 verified,

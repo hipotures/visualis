@@ -35,6 +35,9 @@ struct Settings {
     /// Host sampling interval; zero disables host monitoring.
     #[arg(long, env = "VISUALIS_HOST_MONITOR_SECONDS", default_value_t = 30)]
     host_monitor_seconds: u64,
+    /// Remove empty idle experiment directories older than this many hours (0 disables).
+    #[arg(long, env = "VISUALIS_SPOOL_GC_HOURS", default_value_t = 24)]
+    spool_gc_hours: u64,
 }
 #[derive(Subcommand)]
 enum Commands {
@@ -157,6 +160,17 @@ async fn health(State(a): State<App>) -> Response {
             .into_response(),
     }
 }
+fn has_pending_json(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        entry
+            .path()
+            .extension()
+            .is_some_and(|ext| ext == "json")
+    })
+}
 async fn inventory(State(a): State<App>, h: HeaderMap) -> Api {
     authorize(&a, &h)?;
     blocking(move || {
@@ -181,7 +195,8 @@ async fn inventory(State(a): State<App>, h: HeaderMap) -> Api {
                 }
                 let versions = versions(&dir, &mut rejected)?;
                 if !versions.is_empty() {
-                    out.push(json!({"id":id,"versions":versions}));
+                    let has_pending = has_pending_json(&entry.path().join("pending"));
+                    out.push(json!({"id":id,"versions":versions,"has_pending":has_pending}));
                 }
                 Ok(())
             })();
@@ -458,6 +473,120 @@ async fn ack(
     })
     .await
 }
+/// Remove idle experiment directories whose `pending/` is empty and whose newest
+/// metadata timestamp is older than `max_age`. Uses `remove_dir` so unexpected
+/// files or subdirectories are never deleted.
+fn gc_spool(root: &Path, max_age: Duration, now: std::time::SystemTime) -> usize {
+    let Ok(entries) = fs::read_dir(root) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if !ft.is_dir() || ft.is_symlink() {
+            continue;
+        }
+        let name = entry.file_name();
+        let Some(id) = name.to_str() else {
+            continue;
+        };
+        if !valid_id(id) {
+            continue;
+        }
+        let exp = entry.path();
+        let Ok(exp_meta) = fs::symlink_metadata(&exp) else {
+            continue;
+        };
+        let mut latest = match exp_meta.modified() {
+            Ok(t) => t,
+            Err(_) => continue,
+        };
+        let pending = exp.join("pending");
+        if let Ok(pmeta) = fs::symlink_metadata(&pending) {
+            if !pmeta.is_dir() || pmeta.file_type().is_symlink() {
+                continue;
+            }
+            if let Ok(t) = pmeta.modified()
+                && t > latest
+            {
+                latest = t;
+            }
+            // Skip if pending/ has ANY entry (including .tmp or malformed files).
+            let Ok(mut piter) = fs::read_dir(&pending) else {
+                continue;
+            };
+            if piter.next().is_some() {
+                continue;
+            }
+        }
+        let defs = exp.join("definitions");
+        let mut def_files = Vec::new();
+        let mut safe = true;
+        if let Ok(dmeta) = fs::symlink_metadata(&defs) {
+            if !dmeta.is_dir() || dmeta.file_type().is_symlink() {
+                continue;
+            }
+            if let Ok(t) = dmeta.modified()
+                && t > latest
+            {
+                latest = t;
+            }
+            let Ok(diter) = fs::read_dir(&defs) else {
+                continue;
+            };
+            for df in diter.flatten() {
+                let dpath = df.path();
+                let Ok(dft) = df.file_type() else {
+                    safe = false;
+                    break;
+                };
+                // Only remove regular *.json definitions; skip in-flight temp files.
+                if !dft.is_file() || dft.is_symlink() || dpath.extension().is_none_or(|e| e != "json")
+                {
+                    safe = false;
+                    break;
+                }
+                if let Ok(m) = fs::symlink_metadata(&dpath)
+                    && let Ok(t) = m.modified()
+                    && t > latest
+                {
+                    latest = t;
+                }
+                def_files.push(dpath);
+            }
+        }
+        if !safe {
+            continue;
+        }
+        let Ok(age) = now.duration_since(latest) else {
+            continue;
+        };
+        if age < max_age {
+            continue;
+        }
+        for file in def_files {
+            if fs::remove_file(&file).is_err() {
+                safe = false;
+            }
+        }
+        if !safe {
+            continue;
+        }
+        if pending.is_dir() {
+            let _ = fs::remove_dir(&pending);
+        }
+        if defs.is_dir() {
+            let _ = fs::remove_dir(&defs);
+        }
+        if fs::remove_dir(&exp).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 async fn shutdown() {
     #[cfg(unix)]
     {
@@ -498,6 +627,8 @@ async fn main() -> Result<()> {
     };
     let resources = state.resources.clone();
     let resource_period = state.resource_period;
+    let gc_root = state.root.clone();
+    let gc_hours = settings.spool_gc_hours;
     let app = Router::new()
         .route("/health", get(health))
         .route("/api/v1/experiments", get(inventory))
@@ -513,8 +644,74 @@ async fn main() -> Result<()> {
     if settings.host_monitor_seconds != 0 {
         std::thread::spawn(move || host_monitor::run(resources, resource_period));
     }
+    if gc_hours != 0 {
+        let max_age = Duration::from_secs(gc_hours.saturating_mul(3600));
+        tokio::spawn(async move {
+            loop {
+                let root = gc_root.clone();
+                if let Ok(removed) =
+                    tokio::task::spawn_blocking(move || gc_spool(&root, max_age, std::time::SystemTime::now())).await
+                    && removed > 0
+                {
+                    eprintln!("spool gc removed {removed} idle experiment director{}", if removed == 1 { "y" } else { "ies" });
+                }
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+            }
+        });
+    }
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown())
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spool_gc_removes_only_old_empty_experiments() {
+        let root = std::env::temp_dir().join(format!(
+            "visualis-gc-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let make_exp = |name: &str, with_pending: bool, with_extra: bool| {
+            let exp = root.join(name);
+            fs::create_dir_all(exp.join("definitions")).unwrap();
+            fs::create_dir_all(exp.join("pending")).unwrap();
+            fs::write(exp.join("definitions/00000001.json"), "{}").unwrap();
+            if with_pending {
+                fs::write(exp.join("pending/m1.json"), "{}").unwrap();
+            }
+            if with_extra {
+                fs::write(exp.join("notes.txt"), "keep").unwrap();
+            }
+            exp
+        };
+        let old_empty = make_exp("old-empty", false, false);
+        let old_pending = make_exp("old-pending", true, false);
+        let old_extra = make_exp("old-extra", false, true);
+        let fresh_empty = make_exp("fresh-empty", false, false);
+
+        // Advance clock by 25h relative to creation; touch fresh_empty to 24h30m in future.
+        let base = std::time::SystemTime::now();
+        let fake_now = base + Duration::from_secs(25 * 3600);
+        fs::File::open(fresh_empty.join("definitions/00000001.json"))
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(base + Duration::from_secs(24 * 3600)))
+            .unwrap();
+
+        let removed = gc_spool(&root, Duration::from_secs(24 * 3600), fake_now);
+        assert_eq!(removed, 1);
+        assert!(!old_empty.exists());
+        assert!(old_pending.exists());
+        assert!(old_extra.exists());
+        assert!(fresh_empty.exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
 }

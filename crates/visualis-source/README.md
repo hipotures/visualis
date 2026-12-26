@@ -8,6 +8,13 @@ private interface; use TLS if a credential crosses an untrusted network.
 The spool root is trusted local producer storage, not a shared writable
 multi-tenant security boundary.
 
+By default, `visualis-source` removes empty, idle experiment directories
+(empty `pending/`, only regular `*.json` files in `definitions/`, and no
+activity for 24 hours) on startup and hourly thereafter. Set
+`VISUALIS_SPOOL_GC_HOURS=0` to disable automatic cleanup or adjust the age
+threshold. Unexpected files or non-empty `pending/` directories are never
+deleted.
+
 Implements the v1 source API. File reads are bounded and run on blocking
 workers. GET never deletes. ACK deletes exact requested regular files and
 is idempotent. Inspect the rejected count and source logs for malformed

@@ -121,7 +121,7 @@ the spool path and listener; it is not embedded in experiment files.
 | Method and path | Response |
 | --- | --- |
 | GET /health | 200 when source can access its spool |
-| GET /api/v1/experiments | {experiments:[{id,versions:[1,2]}],rejected:0} |
+| GET /api/v1/experiments | {experiments:[{id,versions:[1,2],has_pending:false}],rejected:0} |
 | GET /api/v1/experiments/{id}/definitions/{version} | exact definition |
 | GET /api/v1/experiments/{id}/measurements?limit=100 | {measurements:[...],rejected:0,next_after:null} |
 | POST /api/v1/experiments/{id}/ack | request {ids:[...]}; response {acknowledged:[...]} |
