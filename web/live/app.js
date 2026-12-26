@@ -1156,31 +1156,52 @@ $('session-export').onclick=async()=>{
 function showCatalogState(){
   if(catalogSnapshot)$('catalog-state').textContent='Fetched '+formatTime(catalogSnapshot.fetched_utc)+' · '+String(catalogSnapshot.head_commit||'unknown revision').slice(0,12);
 }
+let savedPollSeconds=null,pollSaveTimer=null;
 async function loadServerSettings(){
   try{
     const data=await (await request('settings')).json();
     if(Number.isSafeInteger(data.poll_seconds)){
+      savedPollSeconds=data.poll_seconds;
       $('poll-seconds').value=String(data.poll_seconds);
       $('poll-state').textContent='Active: '+data.poll_seconds+' s (1–3600 s, saved on the server).';
     }
   }catch(error){$('poll-state').textContent=error.message;}
 }
-loadServerSettings();
-$('poll-save').onclick=async()=>{
-  const raw=Number($('poll-seconds').value);
-  if(!Number.isInteger(raw)||raw<1||raw>3600){
+async function savePollSeconds(){
+  clearTimeout(pollSaveTimer);pollSaveTimer=null;
+  const text=$('poll-seconds').value.trim();
+  const raw=Number(text);
+  if(!text||!Number.isInteger(raw)||raw<1||raw>3600){
     $('poll-state').textContent='Enter a whole number from 1 to 3600 seconds.';
     return;
   }
-  const button=$('poll-save');button.disabled=true;
+  if(raw===savedPollSeconds){
+    $('poll-state').textContent='Active: '+raw+' s (1–3600 s, saved on the server).';
+    return;
+  }
   try{
     const data=await (await request('settings','PATCH',{poll_seconds:raw})).json();
-    $('poll-seconds').value=String(data.poll_seconds);
-    $('poll-state').textContent='Saved: '+data.poll_seconds+' s (applied immediately).';
+    savedPollSeconds=data.poll_seconds;
+    if($('poll-seconds').value.trim()===text)$('poll-seconds').value=String(data.poll_seconds);
+    $('poll-state').textContent='Active: '+data.poll_seconds+' s (applied immediately).';
     toast({title:'Poll interval set to '+data.poll_seconds+' s',timeout:3000});
   }catch(error){$('poll-state').textContent=error.message;}
-  finally{button.disabled=false;}
-};
+}
+loadServerSettings();
+$('poll-seconds').addEventListener('change',savePollSeconds);
+$('poll-seconds').addEventListener('input',()=>{
+  clearTimeout(pollSaveTimer);
+  const text=$('poll-seconds').value.trim();
+  const raw=Number(text);
+  if(!text||!Number.isInteger(raw)||raw<1||raw>3600){
+    $('poll-state').textContent='Enter a whole number from 1 to 3600 seconds.';
+    return;
+  }
+  if(raw!==savedPollSeconds){
+    $('poll-state').textContent='Saving '+raw+' s…';
+    pollSaveTimer=setTimeout(savePollSeconds,400);
+  }
+});
 showCatalogState();
 $('catalog-refresh').onclick=async()=>{
   const button=$('catalog-refresh');button.disabled=true;
