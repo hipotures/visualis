@@ -35,6 +35,8 @@ pub struct App {
     heartbeat: Arc<Mutex<Instant>>,
     heartbeat_count: Arc<AtomicU64>,
     heartbeat_seconds: u64,
+    poll_seconds: Arc<AtomicU64>,
+    poll_notify: Arc<tokio::sync::Notify>,
 }
 impl App {
     fn age(&self) -> u64 {
@@ -97,6 +99,8 @@ async fn open_db(dir: &std::path::Path) -> Result<SqlitePool> {
         .execute(&mut *tx).await?;
     sqlx::query("CREATE TABLE IF NOT EXISTS archived_experiments (experiment_id TEXT PRIMARY KEY)")
         .execute(&mut *tx).await?;
+    sqlx::query("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        .execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(db)
 }
@@ -137,6 +141,14 @@ async fn main() -> Result<()> {
     let db = open_db(&s.data_dir)
         .await
         .context("open persistent database")?;
+    let saved_poll = sqlx::query_scalar::<_, String>(
+        "SELECT value FROM settings WHERE key='poll_seconds'",
+    )
+    .fetch_optional(&db)
+    .await?
+    .and_then(|v| v.trim().parse::<u64>().ok())
+    .filter(|n| (1..=3600).contains(n));
+    let initial_poll = saved_poll.unwrap_or(s.poll_seconds);
     let app = App {
         db: db.clone(),
         client: reqwest::Client::builder()
@@ -147,6 +159,8 @@ async fn main() -> Result<()> {
         heartbeat: Arc::new(Mutex::new(Instant::now())),
         heartbeat_count: Arc::new(AtomicU64::new(0)),
         heartbeat_seconds: s.heartbeat_seconds,
+        poll_seconds: Arc::new(AtomicU64::new(initial_poll)),
+        poll_notify: Arc::new(tokio::sync::Notify::new()),
     };
     let router = web::router(app.clone()).await?;
     let listener = tokio::net::TcpListener::bind(s.bind).await?;
@@ -180,7 +194,7 @@ async fn main() -> Result<()> {
             }
         }
     });
-    let poller = tokio::spawn(collector::run(app.clone(), s.poll_seconds));
+    let poller = tokio::spawn(collector::run(app.clone()));
     eprintln!("visualis-server listening on {addr}");
     axum::serve(listener, router)
         .with_graceful_shutdown(shutdown())

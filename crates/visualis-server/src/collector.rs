@@ -363,12 +363,11 @@ impl Drop for Jobs {
         }
     }
 }
-pub async fn run(a: App, poll: u64) {
+pub async fn run(a: App) {
+    use std::sync::atomic::Ordering;
     let mut guard = Jobs(HashMap::new());
     let jobs = &mut guard.0;
-    let mut tick = tokio::time::interval(Duration::from_secs(poll));
     loop {
-        tick.tick().await;
         let rows = match sqlx::query("SELECT id,url,token FROM sources WHERE enabled=1")
             .fetch_all(&a.db)
             .await
@@ -376,6 +375,11 @@ pub async fn run(a: App, poll: u64) {
             Ok(rows) => rows,
             Err(e) => {
                 eprintln!("source list: {e}");
+                let seconds = a.poll_seconds.load(Ordering::Relaxed).clamp(1, 3600);
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(seconds)) => {}
+                    _ = a.poll_notify.notified() => {}
+                }
                 continue;
             }
         };
@@ -408,6 +412,11 @@ pub async fn run(a: App, poll: u64) {
                 }else{sqlx::query("UPDATE sources SET last_success=?,last_error=NULL WHERE id=? AND url=? AND token=? AND enabled=1").bind(chrono::Utc::now().to_rfc3339()).bind(&s.id).bind(&s.url).bind(&s.token).execute(&app.db).await};
                 if let Err(e)=update{eprintln!("source status: {e}");}
             }));
+        }
+        let seconds = a.poll_seconds.load(Ordering::Relaxed).clamp(1, 3600);
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(seconds)) => {}
+            _ = a.poll_notify.notified() => {}
         }
     }
 }

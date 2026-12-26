@@ -79,8 +79,13 @@ server_get "archives/$exp" | jq -e '.measurements[0].datasets.progress[0].rank !
 server_get "archives/$exp?since_ms=1796991000000" | jq -e '.measurements|length<=1'
 server_json DELETE "sources/$source_id" '{}' | jq -e .ok
 server_get "archives/$exp" | jq -e '.measurements|length==1'
+server_get settings | jq -e '.poll_seconds==1'
+[[ "$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' --data '{"poll_seconds":0}' "$server_url/api/v1/settings")" == 400 ]]
+[[ "$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' --data '{"poll_seconds":3601}' "$server_url/api/v1/settings")" == 400 ]]
+server_json PATCH settings '{"poll_seconds":10}' | jq -e '.poll_seconds==10'
 kill "$server_pid"; wait "$server_pid"; server_pid=""
 start_server
 server_get "archives/$exp" | jq -e '.measurements|length==1'
+server_get settings | jq -e '.poll_seconds==10'
 curl -fsS "$server_url/.well-known/homestack/status" | jq -e '.schema==3 and .status=="pass" and .process_rss_bytes>0'
 echo "PASS: immutable reads, durable ACK, deduplication, conflict retention, source removal, restart, HomeStack status"

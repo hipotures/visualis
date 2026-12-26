@@ -65,6 +65,31 @@ type Api = std::result::Result<Json<Value>, ApiError>;
 fn bad(msg: &str) -> ApiError {
     ApiError(StatusCode::BAD_REQUEST, msg.into())
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingsPatch {
+    poll_seconds: u64,
+}
+async fn get_settings(State(a): State<App>) -> Api {
+    Ok(Json(json!({
+        "poll_seconds": a.poll_seconds.load(Ordering::Relaxed)
+    })))
+}
+async fn update_settings(State(a): State<App>, Json(patch): Json<SettingsPatch>) -> Api {
+    if !(1..=3600).contains(&patch.poll_seconds) {
+        return Err(bad("Poll interval must be between 1 and 3600 seconds"));
+    }
+    sqlx::query(
+        "INSERT INTO settings(key,value) VALUES('poll_seconds',?) \
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    )
+    .bind(patch.poll_seconds.to_string())
+    .execute(&a.db)
+    .await?;
+    a.poll_seconds.store(patch.poll_seconds, Ordering::Relaxed);
+    a.poll_notify.notify_one();
+    Ok(Json(json!({ "poll_seconds": patch.poll_seconds })))
+}
 async fn source_list(State(a): State<App>) -> Api {
     let rows = sqlx::query(
         "SELECT id,name,url,enabled,last_success,last_error FROM sources ORDER BY name,id",
@@ -964,6 +989,7 @@ pub async fn router(a: App) -> Result<Router> {
         .route("/health/live", get(live))
         .route("/health/ready", get(ready))
         .route("/.well-known/homestack/status", get(status))
+        .route("/api/v1/settings", get(get_settings).patch(update_settings))
         .route("/api/v1/sources", get(source_list).post(add_source))
         .route(
             "/api/v1/sources/{id}",
