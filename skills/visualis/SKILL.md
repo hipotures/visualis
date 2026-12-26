@@ -168,6 +168,16 @@ tooltips, zoom, labels and table scrolling.
 For an installed source, run `visualis doctor` and
 `visualis spool` to discover its health and configured spool.
 Use `visualis validate FILES` to validate definitions and measurements.
+To test or stream standalone host hardware telemetry without running a compute
+experiment, use `visualis sandbox` (for example
+`visualis sandbox --secs 30 --interval-ms 1000`; default ID `sandbox` resets
+on startup unless `--append` is passed). On Linux hosts, `visualis-source`
+automatically attaches optional host telemetry in **Host resources** — global
+CPU/RAM/load, NVIDIA GPUs, dynamic L3/CCD utilization and effective frequency,
+`hwmon` CPU temperatures (`k10temp`/`zenpower`/`coretemp`), and `powercap` RAPL
+CPU power (`PkgWatt`/`CorWatt`, enabled without root via
+`make install-rapl-udev`). Producers do not need to declare or duplicate these
+hardware datasets.
 Otherwise obtain VISUALIS_SPOOL and producer write permissions from the operator.
 
 Published JSON files in definitions/ and pending/ are checked against their
