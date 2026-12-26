@@ -10,7 +10,7 @@ The static musl server uses rustls and runs as PID 1, container root inside
 the unprivileged mapping, on private HTTP port 8080. Send SIGTERM to stop.
 Compute hosts run visualis-source separately.
 
-HomeStack retains the polling interval in its private selections. Protect the
+The source polling interval is configured only in the server Settings dialog (default 10 s, range 1–3600 s) and persisted in SQLite. Protect the
 trusted network and use TLS across trust boundaries. Source transport credentials, source
 settings and history share /home/app/data with SQLite WAL and SHM. Use
 SQLite backup facilities. During replacement HomeStack must retain the

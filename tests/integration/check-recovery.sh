@@ -40,7 +40,7 @@ start_source() {
   printf -v "$1" '%d' "$!"
 }
 start_server() {
-  VISUALIS_DATA_DIR="$tmp/state" VISUALIS_BIND=127.0.0.1:0 VISUALIS_POLL_SECONDS=1 \
+  VISUALIS_DATA_DIR="$tmp/state" VISUALIS_BIND=127.0.0.1:0 \
     "$bin"/visualis-server > "$tmp/server.log" 2>&1 &
   collector=$!
   server="http://$(address "$tmp/server.log")/api/v1"
@@ -73,6 +73,7 @@ source_http 'measurements?limit=100' | jq -e '.rejected>=100 and .next_after=="a
 if source_http 'measurements?after=b101' --max-filesize 16 >/dev/null 2>&1; then exit 1; fi
 test -f "$a/pending/z.json"
 start_server
+api settings -X PATCH --json '{"poll_seconds":1}' | jq -e '.poll_seconds==1' >/dev/null
 register "$addr"
 wait_for acked "$a" z-1
 wait_for failed

@@ -44,7 +44,7 @@ ready() {
 }
 start() {
   server=$("$oci" run -d --cpus=1 --memory=256m --memory-swap=256m \
-    -e VISUALIS_POLL_SECONDS=1 -e HOMESTACK_HEARTBEAT_SECONDS=1 \
+    -e HOMESTACK_HEARTBEAT_SECONDS=1 \
     -v "$volume:/home/app" -p 127.0.0.1::8080 "$image")
   ready
 }
@@ -58,6 +58,8 @@ curl -fsS "$base/vendor/echarts.min.js" >/dev/null
 curl -fsS "$base/assets/shell.js" >/dev/null
 curl -fsS "$base/assets/shell.css" >/dev/null
 [[ $(api sources | jq '.sources | length') == 0 ]]
+api settings | jq -e '.poll_seconds==10'
+api settings -X PATCH -H 'Content-Type: application/json' --data '{"poll_seconds":1}' | jq -e '.poll_seconds==1'
 
 # Six hours at a 30 s cadence, already published when the source starts.
 jq '.session={id:"session-preflight",title:"Planned session",group_id:"group-preflight",group_title:"Screening",planned_trials:24}' \
@@ -79,6 +81,7 @@ for _ in {1..45}; do
   sleep 1
 done
 check_data() {
+  api settings | jq -e '.poll_seconds==1'
   api sources | jq -e '.sources[0].name=="Load test"'
   api archives/demo-tensor | jq -e '(.measurements|length)==720 and (.definitions|length)==1'
   api experiments | jq -e 'any(.experiments[]; .id=="demo-tensor" and .session.id=="session-preflight" and .session.planned_trials==24)'

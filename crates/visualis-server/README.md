@@ -3,8 +3,7 @@
 Central Rust application using the Laravel Rust 0.2 application bootstrap,
 Axum 0.8 API routes, Tokio, SQLx SQLite WAL and the same browser renderer as
 the public demo. Build with cargo build --release -p visualis-server.
-Configure VISUALIS_DATA_DIR, VISUALIS_BIND,
-VISUALIS_POLL_SECONDS (default 10), HOMESTACK_HEARTBEAT_SECONDS (default 60).
+Configure VISUALIS_DATA_DIR, VISUALIS_BIND, HOMESTACK_HEARTBEAT_SECONDS (default 60).
 The data directory is private and stores source settings, credentials,
 definitions and measurements. SQLite WAL uses synchronous FULL before ACK.
 Do not place its database on a network filesystem. Back up using SQLite's
@@ -26,8 +25,8 @@ supported. Rejected files and failed connections appear in the source
 summary. Use the source and collector logs for individual file diagnostics.
 
 The viewer polls every five seconds while visible and checks again when the tab
-becomes visible. The collector defaults to ten seconds unless VISUALIS_POLL_SECONDS
-is explicitly configured. The experiment list sorts by first observed timestamp,
+becomes visible. The collector defaults to ten seconds and is configured only
+in the server Settings dialog (1–3600 s, persisted in SQLite). The experiment list sorts by first observed timestamp,
 not the latest update. Follow new (enabled by default, stored in the browser)
 selects newly discovered running experiments while the dashboard is open;
 turn it off to inspect archives without automatic selection. First observation

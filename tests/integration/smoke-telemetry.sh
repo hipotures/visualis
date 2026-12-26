@@ -31,7 +31,7 @@ server_json(){ local method="$1" path="$2" payload="$3";curl -fsS --max-time 3 -
 source_health(){ curl -fsS --max-time 3 "$source_url/health" >/dev/null 2>&1; }
 server_health(){ curl -fsS --max-time 3 "$server_url/health/ready" >/dev/null 2>&1; }
 start_server(){
-  VISUALIS_DATA_DIR="$work/state" VISUALIS_BIND=127.0.0.1:18080 VISUALIS_POLL_SECONDS=1 HOMESTACK_HEARTBEAT_SECONDS=10 target/${VISUALIS_PROFILE:-release}/visualis-server >>"$work/server.log" 2>&1 &
+  VISUALIS_DATA_DIR="$work/state" VISUALIS_BIND=127.0.0.1:18080 HOMESTACK_HEARTBEAT_SECONDS=10 target/${VISUALIS_PROFILE:-release}/visualis-server >>"$work/server.log" 2>&1 &
   server_pid=$!
   wait_for server_health
 }
@@ -43,6 +43,10 @@ source_get "experiments/$exp/measurements" | jq -e '.measurements|length==1'
 source_get "experiments/$exp/measurements" | jq -e '.measurements|length==1'
 test -f "$spool/pending/$id.json"
 start_server
+server_get settings | jq -e '.poll_seconds==10'
+[[ "$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' --data '{"poll_seconds":0}' "$server_url/api/v1/settings")" == 400 ]]
+[[ "$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' --data '{"poll_seconds":3601}' "$server_url/api/v1/settings")" == 400 ]]
+server_json PATCH settings '{"poll_seconds":1}' | jq -e '.poll_seconds==1'
 curl -fsS --max-time 3 "$server_url/" > "$work/live.html"
 revision=$(sed -n 's/^<meta name="visualis-ui-revision" content="\([0-9a-f]\{16\}\)">$/\1/p' "$work/live.html")
 [[ $revision =~ ^[0-9a-f]{16}$ ]]
@@ -80,8 +84,6 @@ server_get "archives/$exp?since_ms=1796991000000" | jq -e '.measurements|length<
 server_json DELETE "sources/$source_id" '{}' | jq -e .ok
 server_get "archives/$exp" | jq -e '.measurements|length==1'
 server_get settings | jq -e '.poll_seconds==1'
-[[ "$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' --data '{"poll_seconds":0}' "$server_url/api/v1/settings")" == 400 ]]
-[[ "$(curl -s -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' --data '{"poll_seconds":3601}' "$server_url/api/v1/settings")" == 400 ]]
 server_json PATCH settings '{"poll_seconds":10}' | jq -e '.poll_seconds==10'
 kill "$server_pid"; wait "$server_pid"; server_pid=""
 start_server

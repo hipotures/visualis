@@ -15,6 +15,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+const DEFAULT_POLL_SECONDS: u64 = 10;
 #[derive(Parser)]
 struct Settings {
     #[arg(long, env = "VISUALIS_DATA_DIR", default_value = "./work/visualis")]
@@ -23,8 +24,6 @@ struct Settings {
     require_persistence: bool,
     #[arg(long, env = "VISUALIS_BIND", default_value = "127.0.0.1:8080")]
     bind: std::net::SocketAddr,
-    #[arg(long, env = "VISUALIS_POLL_SECONDS", default_value_t = 10)]
-    poll_seconds: u64,
     #[arg(long, env = "HOMESTACK_HEARTBEAT_SECONDS", default_value_t = 60)]
     heartbeat_seconds: u64,
 }
@@ -120,7 +119,7 @@ async fn shutdown() {
 async fn main() -> Result<()> {
     let s = Settings::parse();
     ensure!(
-        (1..=3600).contains(&s.poll_seconds) && (1..=3600).contains(&s.heartbeat_seconds),
+        (1..=3600).contains(&s.heartbeat_seconds),
         "invalid intervals"
     );
     if s.require_persistence {
@@ -148,7 +147,7 @@ async fn main() -> Result<()> {
     .await?
     .and_then(|v| v.trim().parse::<u64>().ok())
     .filter(|n| (1..=3600).contains(n));
-    let initial_poll = saved_poll.unwrap_or(s.poll_seconds);
+    let initial_poll = saved_poll.unwrap_or(DEFAULT_POLL_SECONDS);
     let app = App {
         db: db.clone(),
         client: reqwest::Client::builder()
