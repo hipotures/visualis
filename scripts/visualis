@@ -60,6 +60,12 @@ doctor() {
     if [[ $(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true) != yes ]]; then
         printf 'INFO User lingering is disabled or unavailable.\n'
     fi
+    local rapl="/sys/class/powercap/intel-rapl:0/energy_uj"
+    if [[ -r $rapl ]]; then
+        printf 'OK   RAPL CPU power telemetry (%s)\n' "$rapl"
+    elif [[ -e $rapl ]]; then
+        printf 'INFO RAPL CPU power telemetry is not readable (run make install-rapl-udev).\n'
+    fi
     return "$failed"
 }
 
