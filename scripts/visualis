@@ -94,11 +94,74 @@ doctor() {
     else
         printf 'INFO RAPL CPU power telemetry unavailable (%s missing; not exposed by kernel/hypervisor).\n' "$rapl"
     fi
-    local resctrl="/sys/fs/resctrl/mon_data"
-    if [[ -d $resctrl ]]; then
-        printf 'OK   resctrl L3 cache telemetry (%s)\n' "$resctrl"
+    local resctrl_cfg="" resctrl_root="" resctrl_mon="" resctrl_kind="" resctrl_fstype="" resctrl_file="" resctrl_data="" resctrl_checked=0
+    resctrl_cfg=$(setting VISUALIS_RESCTRL_DIR 2>/dev/null || true)
+    if [[ -n $resctrl_cfg ]]; then
+        resctrl_root="$resctrl_cfg"
+        if [[ -d "$resctrl_cfg/mon_data" ]]; then
+            resctrl_mon="$resctrl_cfg/mon_data"
+        else
+            resctrl_mon="$resctrl_cfg"
+        fi
+        resctrl_kind="configured"
+    elif [[ -d /sys/fs/resctrl/mon_data ]]; then
+        resctrl_root="/sys/fs/resctrl"
+        resctrl_mon="/sys/fs/resctrl/mon_data"
+        resctrl_kind="native"
+    else
+        local target source fstype
+        if command -v findmnt >/dev/null 2>&1; then
+            while read -r target source fstype; do
+                [[ -n $target && -d "$target/mon_data" ]] || continue
+                if [[ $source == resctrl || $fstype == resctrl || $target == */resctrl ]]; then
+                    resctrl_root="$target"
+                    resctrl_mon="$target/mon_data"
+                    resctrl_fstype="$fstype"
+                    if [[ $fstype == resctrl ]]; then
+                        resctrl_kind="native"
+                    else
+                        resctrl_kind="mounted:${fstype:-unknown}"
+                    fi
+                    break
+                fi
+            done < <(findmnt -rn -o TARGET,SOURCE,FSTYPE 2>/dev/null || true)
+        fi
+        if [[ -z $resctrl_mon && -d /mnt/resctrl/mon_data ]]; then
+            resctrl_root="/mnt/resctrl"
+            resctrl_mon="/mnt/resctrl/mon_data"
+            resctrl_kind="mounted"
+        fi
+    fi
+    if [[ -n $resctrl_mon && -d $resctrl_mon ]]; then
+        if [[ -z $resctrl_fstype ]] && command -v findmnt >/dev/null 2>&1; then
+            resctrl_fstype=$(findmnt -n -T "$resctrl_root" -o FSTYPE 2>/dev/null | head -n1 || true)
+        fi
+        if [[ $resctrl_kind == configured ]]; then
+            if [[ $resctrl_fstype == resctrl ]]; then
+                resctrl_kind="native"
+            elif [[ -n $resctrl_fstype ]]; then
+                resctrl_kind="mounted:$resctrl_fstype"
+            fi
+        fi
+        for resctrl_file in "$resctrl_mon"/mon_L3_*/llc_occupancy "$resctrl_mon"/mon_L3_*/mbm_total_bytes; do
+            [[ -r $resctrl_file ]] || continue
+            resctrl_checked=1
+            resctrl_data=$(tr -d '\0\r\n ' < "$resctrl_file" 2>/dev/null || true)
+            [[ -n $resctrl_data ]] && break
+        done
+        if (( resctrl_checked )) && [[ -z $resctrl_data ]]; then
+            if [[ $resctrl_fstype == virtiofs ]]; then
+                printf 'WARN resctrl L3 cache telemetry (%s, %s) files read empty (0 bytes; enable --cache=never on host virtiofsd).\n' "$resctrl_mon" "$resctrl_kind"
+            else
+                printf 'WARN resctrl L3 cache telemetry (%s, %s) files read empty (0 bytes).\n' "$resctrl_mon" "$resctrl_kind"
+            fi
+        else
+            printf 'OK   resctrl L3 cache telemetry (%s, %s)\n' "$resctrl_mon" "$resctrl_kind"
+        fi
     elif [[ -d /sys/fs/resctrl ]]; then
         printf 'INFO resctrl L3 cache telemetry is not mounted (run make install-resctrl-mount).\n'
+    elif [[ -n $resctrl_cfg ]]; then
+        printf 'INFO resctrl L3 cache telemetry unavailable (%s missing).\n' "$resctrl_cfg"
     else
         printf 'INFO resctrl L3 cache telemetry unavailable (/sys/fs/resctrl missing; not exposed by kernel/CPU/hypervisor).\n'
     fi

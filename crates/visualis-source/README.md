@@ -93,7 +93,9 @@ telemetry directly from `/proc` and `/sys` (no external tools): per-CCD
 utilization and effective frequency grouped dynamically by L3 cache domain
 (`cache/index3`), L3 cache occupancy and total memory bandwidth from Linux
 `resctrl` (`/sys/fs/resctrl/mon_data`, mounted persistently via
-`make install-resctrl-mount`), CPU temperatures from `hwmon` (`k10temp`,
+`make install-resctrl-mount`, or a mounted share such as `/mnt/resctrl`; override
+with `VISUALIS_RESCTRL_DIR` / `--resctrl-dir`, accepting a `resctrl` root, a
+`mon_groups/<name>` directory, or `mon_data` directly), CPU temperatures from `hwmon` (`k10temp`,
 falling back to `zenpower` or `coretemp`), and CPU package/core power
 (`PkgWatt`/`CorWatt`) from `powercap` RAPL when `energy_uj` is readable (run
 `make install-rapl-udev` once on Linux hosts to grant group read access without

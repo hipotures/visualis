@@ -41,6 +41,9 @@ struct Settings {
     /// Remove empty idle experiment directories older than this many hours (0 disables).
     #[arg(long, env = "VISUALIS_SPOOL_GC_HOURS", default_value_t = 24)]
     spool_gc_hours: u64,
+    /// Override Linux resctrl root or mon_data directory (defaults to /sys/fs/resctrl or /mnt/resctrl).
+    #[arg(long, env = "VISUALIS_RESCTRL_DIR")]
+    resctrl_dir: Option<PathBuf>,
 }
 #[derive(Subcommand)]
 enum Commands {
@@ -685,8 +688,9 @@ async fn main() -> Result<()> {
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(settings.bind).await?;
     eprintln!("visualis-source listening on {}", listener.local_addr()?);
+    let resctrl_dir = settings.resctrl_dir;
     if settings.host_monitor_seconds != 0 {
-        std::thread::spawn(move || host_monitor::run(resources, resource_period));
+        std::thread::spawn(move || host_monitor::run(resources, resource_period, resctrl_dir));
     }
     if gc_hours != 0 {
         let max_age = Duration::from_secs(gc_hours.saturating_mul(3600));

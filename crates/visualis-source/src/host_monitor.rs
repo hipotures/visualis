@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
     sync::{Arc, RwLock},
     thread,
@@ -331,14 +331,14 @@ impl GpuSampler {
     }
 }
 
-pub fn run(history: History, period: Duration) {
+pub fn run(history: History, period: Duration, resctrl_dir: Option<PathBuf>) {
     if !cfg!(target_os = "linux") {
         eprintln!("experiment resource monitoring requires Linux");
         return;
     }
     let mut previous = None;
     let mut cpu = (None, None);
-    let mut hw = HwMonitor::new();
+    let mut hw = HwMonitor::with_resctrl_dir(resctrl_dir);
     let mut gpu = GpuSampler::new();
     loop {
         let start = Instant::now();

@@ -47,6 +47,9 @@ pub struct SandboxArgs {
     /// Override spool path (defaults to VISUALIS_SPOOL or ~/.config/visualis/source.env).
     #[arg(long)]
     pub spool: Option<PathBuf>,
+    /// Override Linux resctrl root or mon_data directory (defaults to VISUALIS_RESCTRL_DIR, source.env, /sys/fs/resctrl or /mnt/resctrl).
+    #[arg(long, env = "VISUALIS_RESCTRL_DIR")]
+    pub resctrl_dir: Option<PathBuf>,
 }
 
 impl SandboxArgs {
@@ -151,11 +154,12 @@ pub fn build_measurement(
     })
 }
 
-fn read_spool_from_config(config_path: &Path) -> Option<PathBuf> {
+fn read_config_value(config_path: &Path, key: &str) -> Option<PathBuf> {
+    let prefix = format!("{key}=");
     let text = fs::read_to_string(config_path).ok()?;
     let mut found = None;
     for line in text.lines() {
-        if let Some(value) = line.strip_prefix("VISUALIS_SPOOL=") {
+        if let Some(value) = line.strip_prefix(&prefix) {
             if found.is_some() || value.is_empty() {
                 return None;
             }
@@ -163,6 +167,20 @@ fn read_spool_from_config(config_path: &Path) -> Option<PathBuf> {
         }
     }
     found
+}
+
+fn resolve_resctrl_dir(explicit: Option<&Path>) -> Option<PathBuf> {
+    if let Some(path) = explicit {
+        return Some(path.to_path_buf());
+    }
+    if let Some(env_val) = std::env::var_os("VISUALIS_RESCTRL_DIR").filter(|s| !s.is_empty()) {
+        return Some(PathBuf::from(env_val));
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let config = PathBuf::from(home).join(".config/visualis/source.env");
+        return read_config_value(&config, "VISUALIS_RESCTRL_DIR");
+    }
+    None
 }
 
 fn resolve_spool(explicit: Option<&Path>) -> Result<PathBuf> {
@@ -174,7 +192,7 @@ fn resolve_spool(explicit: Option<&Path>) -> Result<PathBuf> {
     }
     if let Some(home) = std::env::var_os("HOME") {
         let config = PathBuf::from(home).join(".config/visualis/source.env");
-        if let Some(path) = read_spool_from_config(&config) {
+        if let Some(path) = read_config_value(&config, "VISUALIS_SPOOL") {
             return Ok(path);
         }
     }
@@ -375,11 +393,11 @@ struct Sampler {
 }
 
 impl Sampler {
-    fn new() -> Self {
+    fn new(resctrl_dir: Option<PathBuf>) -> Self {
         Self {
             prev_cpu: None,
             cpu_info: (None, None),
-            hw: HwMonitor::new(),
+            hw: HwMonitor::with_resctrl_dir(resctrl_dir),
             gpu: host_monitor::GpuSampler::new(),
         }
     }
@@ -503,7 +521,8 @@ pub async fn run(args: SandboxArgs) -> Result<()> {
         if args.append { ", append" } else { ", fresh" }
     );
 
-    let mut sampler = Sampler::new();
+    let resctrl_dir = resolve_resctrl_dir(args.resctrl_dir.as_deref());
+    let mut sampler = Sampler::new(resctrl_dir);
     sampler.prime();
 
     let mut seq = 0u64;
@@ -688,6 +707,7 @@ mod tests {
             interval_ms: 1000,
             append: false,
             spool: None,
+            resctrl_dir: None,
         };
         assert_eq!(default_args.resolved_title(), "Host Telemetry Sandbox");
         assert_eq!(

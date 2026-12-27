@@ -13,6 +13,7 @@ const SYS_CPU: &str = "/sys/devices/system/cpu";
 const SYS_HWMON: &str = "/sys/class/hwmon";
 const SYS_POWERCAP: &str = "/sys/class/powercap";
 const SYS_RESCTRL_MON: &str = "/sys/fs/resctrl/mon_data";
+const MNT_RESCTRL_MON: &str = "/mnt/resctrl/mon_data";
 const PROC_STAT: &str = "/proc/stat";
 
 /// Max plausible power reading (W) to reject counter resets or suspend glitches.
@@ -118,10 +119,15 @@ pub struct HwMonitor {
     prev_mbm: BTreeMap<String, MbmReading>,
     rapl_zones: Vec<RaplZone>,
     rapl_discovered: bool,
+    resctrl_dir: Option<PathBuf>,
 }
 
 impl HwMonitor {
     pub fn new() -> Self {
+        Self::with_resctrl_dir(None)
+    }
+
+    pub fn with_resctrl_dir(resctrl_dir: Option<PathBuf>) -> Self {
         let domains = discover_l3_domains(Path::new(SYS_CPU));
         let rapl_zones = discover_rapl_zones(Path::new(SYS_POWERCAP));
         Self {
@@ -130,6 +136,7 @@ impl HwMonitor {
             prev_mbm: BTreeMap::new(),
             rapl_zones,
             rapl_discovered: true,
+            resctrl_dir,
         }
     }
 
@@ -166,9 +173,14 @@ impl HwMonitor {
         // 2. Per-CCD effective frequency (MHz) averaged over unique physical cores.
         out.ccd_freq_mhz = read_ccd_freq_mhz(Path::new(SYS_CPU), &self.domains);
 
-        // 3. Per-CCD L3 cache occupancy (MiB) and memory bandwidth (MB/s) via resctrl (when mounted).
+        // 3. Per-CCD L3 cache occupancy (MiB) and memory bandwidth (MB/s) via resctrl (native or mounted).
+        let resctrl_mon = self
+            .resctrl_dir
+            .as_deref()
+            .map(resolve_resctrl_mon_dir)
+            .unwrap_or_else(default_resctrl_mon_dir);
         let (l3_used, mbm_bw) =
-            sample_resctrl(Path::new(SYS_RESCTRL_MON), &self.domains, &mut self.prev_mbm, now);
+            sample_resctrl(&resctrl_mon, &self.domains, &mut self.prev_mbm, now);
         out.ccd_l3_used_mib = l3_used;
         out.ccd_mbm_mb_s = mbm_bw;
 
@@ -681,8 +693,34 @@ pub fn mbm_mb_s(prev_bytes: u64, cur_bytes: u64, dt_us: u128) -> Option<f64> {
     (mb_s.is_finite() && (0.0..=MAX_PLAUSIBLE_MB_S).contains(&mb_s)).then_some(mb_s)
 }
 
+/// Resolve a configured `resctrl` path to its `mon_data` directory.
+/// Accepts a `resctrl` root (e.g. `/mnt/resctrl`), a monitoring group
+/// (e.g. `/mnt/resctrl/mon_groups/vm`), or a `mon_data` directory directly.
+pub fn resolve_resctrl_mon_dir(configured: &Path) -> PathBuf {
+    let mon_data = configured.join("mon_data");
+    if mon_data.is_dir() {
+        mon_data
+    } else {
+        configured.to_path_buf()
+    }
+}
+
+/// Default `resctrl` monitoring path: native `/sys/fs/resctrl/mon_data` when present,
+/// otherwise mounted `/mnt/resctrl/mon_data` when present, falling back to native.
+pub fn default_resctrl_mon_dir() -> PathBuf {
+    let native = Path::new(SYS_RESCTRL_MON);
+    if native.is_dir() {
+        return native.to_path_buf();
+    }
+    let mounted = Path::new(MNT_RESCTRL_MON);
+    if mounted.is_dir() {
+        return mounted.to_path_buf();
+    }
+    native.to_path_buf()
+}
+
 /// Sample Linux `resctrl` L3 cache occupancy (MiB) and total memory bandwidth (MB/s)
-/// from `/sys/fs/resctrl/mon_data/mon_L3_*`. Returns `(None, None)` silently when
+/// from `<mon_data_root>/mon_L3_*`. Returns `(None, None)` silently when
 /// `resctrl` is not mounted or unreadable.
 fn sample_resctrl(
     mon_data_root: &Path,
@@ -1100,5 +1138,24 @@ cpu7 125 0 0 175 0 0 0 0 0 0
         let (occ3, bw3) = sample_resctrl(&root, &domains, &mut prev, t0 + Duration::from_secs(4));
         assert!(occ3.is_none());
         assert!(bw3.is_none());
+    }
+
+    #[test]
+    fn resolve_resctrl_accepts_root_group_and_mon_data() {
+        let root = temp_dir("resctrl-resolve");
+        let root_mon = root.join("mon_data");
+        let group = root.join("mon_groups").join("vm");
+        let group_mon = group.join("mon_data");
+        fs::create_dir_all(&root_mon).unwrap();
+        fs::create_dir_all(&group_mon).unwrap();
+
+        assert_eq!(resolve_resctrl_mon_dir(&root), root_mon);
+        assert_eq!(resolve_resctrl_mon_dir(&root_mon), root_mon);
+        assert_eq!(resolve_resctrl_mon_dir(&group), group_mon);
+        assert_eq!(resolve_resctrl_mon_dir(&group_mon), group_mon);
+
+        let missing = root.join("missing");
+        assert_eq!(resolve_resctrl_mon_dir(&missing), missing);
+        fs::remove_dir_all(&root).unwrap();
     }
 }

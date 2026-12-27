@@ -51,6 +51,54 @@ read_setting() {
     [[ -n $value && $value != *$'\n'* ]] || die "missing or duplicate $key in $config"
     printf '%s' "$value"
 }
+read_optional_setting() {
+    local key=$1 value
+    value=$(sed -n "s/^$key=//p" "$config") || return 1
+    [[ -n $value ]] || return 1
+    [[ $value != *$'\n'* ]] || die "duplicate $key in $config"
+    printf '%s' "$value"
+}
+detect_resctrl() {
+    # Sets detected_resctrl_dir and detected_resctrl_kind ("native" or "mounted:<fstype>").
+    detected_resctrl_dir=
+    detected_resctrl_kind=
+    if [[ -d /sys/fs/resctrl/mon_data ]]; then
+        detected_resctrl_dir="/sys/fs/resctrl"
+        detected_resctrl_kind="native"
+        return 0
+    fi
+    local target source fstype
+    if command -v findmnt >/dev/null 2>&1; then
+        while read -r target source fstype; do
+            [[ -n $target && -d "$target/mon_data" ]] || continue
+            if [[ $source == resctrl || $fstype == resctrl || $target == */resctrl ]]; then
+                detected_resctrl_dir="$target"
+                if [[ $fstype == resctrl ]]; then
+                    detected_resctrl_kind="native"
+                else
+                    detected_resctrl_kind="mounted:${fstype:-unknown}"
+                fi
+                return 0
+            fi
+        done < <(findmnt -rn -o TARGET,SOURCE,FSTYPE 2>/dev/null || true)
+    fi
+    if [[ -d /mnt/resctrl/mon_data ]]; then
+        detected_resctrl_dir="/mnt/resctrl"
+        detected_resctrl_kind="mounted"
+        return 0
+    fi
+    return 1
+}
+resctrl_has_data() {
+    local root=$1 mon="$1/mon_data" file data
+    [[ -d $mon ]] || mon="$root"
+    for file in "$mon"/mon_L3_*/llc_occupancy "$mon"/mon_L3_*/mbm_total_bytes; do
+        [[ -r $file ]] || continue
+        data=$(tr -d '\0\r\n ' < "$file" 2>/dev/null || true)
+        [[ -n $data ]] && return 0
+    done
+    return 1
+}
 check_bind() {
     local address=$1 port
     [[ $address =~ ^([0-9.]+|\[[0-9a-fA-F:]+\]):([0-9]{1,5})$ ]] || die "use a numeric IP:PORT (IPv6 in brackets)"
@@ -58,12 +106,28 @@ check_bind() {
     (( 10#$port >= 1 && 10#$port <= 65535 )) || die "invalid port"
 }
 
+detected_resctrl_dir=
+detected_resctrl_kind=
+if detect_resctrl; then
+    printf 'Detected %s resctrl at %s\n' "$detected_resctrl_kind" "$detected_resctrl_dir"
+    if ! resctrl_has_data "$detected_resctrl_dir"; then
+        printf 'Warning: %s is present, but counter files read empty (0 bytes).' "$detected_resctrl_dir" >&2
+        if [[ $detected_resctrl_kind == mounted:virtiofs ]]; then
+            printf ' On the host, configure virtiofsd with --cache=never for resctrl pseudo-files.' >&2
+        fi
+        printf '\n' >&2
+    fi
+fi
+
+configured_resctrl_dir=
 if [[ -f $config ]]; then
     spool=$(read_setting VISUALIS_SPOOL)
     bind=$(read_setting VISUALIS_SOURCE_BIND)
     token=$(read_setting VISUALIS_SOURCE_TOKEN)
+    configured_resctrl_dir=$(read_optional_setting VISUALIS_RESCTRL_DIR || true)
     [[ -z $bind_arg || $bind_arg == "$bind" ]] || die "existing listener is $bind; edit the service configuration explicitly to change it"
     [[ $spool == /* && $spool != *$'\r'* ]] || die "VISUALIS_SPOOL must be an absolute unquoted path"
+    [[ -z $configured_resctrl_dir || ( $configured_resctrl_dir == /* && $configured_resctrl_dir != *$'\r'* ) ]] || die "VISUALIS_RESCTRL_DIR must be an absolute unquoted path"
     [[ ${#token} -ge 32 && ${#token} -le 256 && $token != *[![:graph:]]* ]] || die "invalid existing source token"
     unset token
     [[ -d $spool && -w $spool ]] || die "existing spool is missing or not writable: $spool"
@@ -128,7 +192,12 @@ if (( fresh )); then
         set -o noclobber
         printf 'VISUALIS_SPOOL=%s\nVISUALIS_SOURCE_BIND=%s\nVISUALIS_SOURCE_TOKEN=%s\nVISUALIS_HOST_MONITOR_SECONDS=30\n' \
             "$spool" "$bind" "$(openssl rand -hex 32)" > "$config"
+        if [[ -n $detected_resctrl_dir ]]; then
+            printf 'VISUALIS_RESCTRL_DIR=%s\n' "$detected_resctrl_dir" >> "$config"
+        fi
     )
+elif [[ -z $configured_resctrl_dir && -n $detected_resctrl_dir ]]; then
+    printf 'VISUALIS_RESCTRL_DIR=%s\n' "$detected_resctrl_dir" >> "$config"
 fi
 chmod 600 "$config"
 
