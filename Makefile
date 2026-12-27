@@ -13,7 +13,7 @@ install-local:
 	bash scripts/install.sh $(if $(BIND),--bind "$(BIND)") $(if $(filter 1,$(NO_LINGER)),--no-linger)
 	@flags=""; \
 	if [ "$(FORCE_RAPL_UDEV)" = "1" ] || ( [ -e "$(RAPL_ENERGY)" ] && [ ! -r "$(RAPL_ENERGY)" ] ); then flags="$$flags --rapl"; fi; \
-	if [ "$(FORCE_RESCTRL)" = "1" ] || ( [ -d "$(RESCTRL_DIR)" ] && [ ! -f "$(RESCTRL_UNIT)" ] ); then flags="$$flags --resctrl"; fi; \
+	if [ "$(FORCE_RESCTRL)" = "1" ] || ( [ -d "$(RESCTRL_DIR)" ] && ( [ ! -f "$(RESCTRL_UNIT)" ] || [ ! -d "$(RESCTRL_DIR)/mon_data" ] ) ); then flags="$$flags --resctrl"; fi; \
 	if [ -n "$$flags" ]; then \
 		if [ -t 0 ] && command -v sudo >/dev/null 2>&1; then \
 			echo "Applying host telemetry setup (single sudo prompt):$$flags"; \

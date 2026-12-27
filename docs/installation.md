@@ -29,7 +29,7 @@ visualis validate definition.json measurement.json
 
 On interactive Linux hosts, `make install` sets up the `powercap` RAPL udev
 rule (if `energy_uj` is unreadable) and the persistent `sys-fs-resctrl.mount`
-unit (if `/sys/fs/resctrl` exists without the unit) in a single `sudo` call,
+unit (if `/sys/fs/resctrl` exists without the unit or without `mon_data` mounted) in a single `sudo` call,
 and skips both once configured. In non-interactive environments it stays
 rootless and prints hints. Run `make install-rapl-udev` or
 `make install-resctrl-mount` (or pass `FORCE_RAPL_UDEV=1` / `FORCE_RESCTRL=1`)

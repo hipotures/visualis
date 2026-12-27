@@ -62,11 +62,18 @@ Options=defaults
 WantedBy=local-fs.target'
     if (( dry_run )); then
         printf '[dry-run] write %s:\n%s\n' "$resctrl_unit" "$unit_text"
-        echo '[dry-run] systemctl daemon-reload && systemctl enable --now sys-fs-resctrl.mount'
+        echo '[dry-run] systemctl daemon-reload && systemctl enable sys-fs-resctrl.mount && systemctl start sys-fs-resctrl.mount'
     else
         printf '%s\n' "$unit_text" > "$resctrl_unit"
         systemctl daemon-reload
-        systemctl enable --now sys-fs-resctrl.mount
-        echo "OK   Installed and enabled $resctrl_unit"
+        systemctl enable sys-fs-resctrl.mount
+        systemctl start sys-fs-resctrl.mount
+        if [[ -d /sys/fs/resctrl/mon_data ]]; then
+            echo "OK   Installed, enabled and mounted /sys/fs/resctrl ($resctrl_unit)"
+        elif [[ ! -d /sys/fs/resctrl ]]; then
+            echo "WARN Installed and enabled $resctrl_unit, but /sys/fs/resctrl does not exist on this host/kernel (mount skipped)." >&2
+        else
+            echo "WARN Installed and enabled $resctrl_unit, but /sys/fs/resctrl/mon_data is not mounted (check: systemctl status sys-fs-resctrl.mount)." >&2
+        fi
     fi
 fi
