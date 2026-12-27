@@ -112,7 +112,7 @@ doctor() {
         local target source fstype
         if command -v findmnt >/dev/null 2>&1; then
             while read -r target source fstype; do
-                [[ -n $target && -d "$target/mon_data" ]] || continue
+                [[ -n $target && -d "$target/mon_data" && $fstype != autofs ]] || continue
                 if [[ $source == resctrl || $fstype == resctrl || $target == */resctrl ]]; then
                     resctrl_root="$target"
                     resctrl_mon="$target/mon_data"
@@ -134,7 +134,7 @@ doctor() {
     fi
     if [[ -n $resctrl_mon && -d $resctrl_mon ]]; then
         if [[ -z $resctrl_fstype ]] && command -v findmnt >/dev/null 2>&1; then
-            resctrl_fstype=$(findmnt -n -T "$resctrl_root" -o FSTYPE 2>/dev/null | head -n1 || true)
+            resctrl_fstype=$(findmnt -n -T "$resctrl_root" -o FSTYPE 2>/dev/null | grep -vx autofs | tail -n1 || true)
         fi
         if [[ $resctrl_kind == configured ]]; then
             if [[ $resctrl_fstype == resctrl ]]; then

@@ -70,7 +70,7 @@ detect_resctrl() {
     local target source fstype
     if command -v findmnt >/dev/null 2>&1; then
         while read -r target source fstype; do
-            [[ -n $target && -d "$target/mon_data" ]] || continue
+            [[ -n $target && -d "$target/mon_data" && $fstype != autofs ]] || continue
             if [[ $source == resctrl || $fstype == resctrl || $target == */resctrl ]]; then
                 detected_resctrl_dir="$target"
                 if [[ $fstype == resctrl ]]; then
