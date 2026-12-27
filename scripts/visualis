@@ -16,50 +16,127 @@ setting() {
 
 doctor() {
     local failed=0 spool bind token path
-    check() {
-        local label=$1
-        shift
-        if "$@" >/dev/null 2>&1; then
-            printf 'OK   %s\n' "$label"
+    local c_reset="" c_bold="" c_dim="" c_green="" c_red="" c_yellow="" c_cyan=""
+    if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
+        c_reset=$'\033[0m'
+        c_bold=$'\033[1m'
+        c_dim=$'\033[2m'
+        c_green=$'\033[1;32m'
+        c_red=$'\033[1;31m'
+        c_yellow=$'\033[1;33m'
+        c_cyan=$'\033[1;36m'
+    fi
+    section() {
+        local first=${2:-0}
+        (( first )) || printf '\n'
+        printf '%s%s%s\n' "$c_bold" "$1" "$c_reset"
+    }
+    row() {
+        local level=$1 label=$2 detail=$3 color=$c_dim
+        case "$level" in
+            OK) color=$c_green ;;
+            FAIL) color=$c_red; failed=1 ;;
+            WARN) color=$c_yellow ;;
+            INFO) color=$c_cyan ;;
+        esac
+        if [[ -n $detail ]]; then
+            printf '  %s%-4s%s  %-10s %s%s%s\n' "$color" "$level" "$c_reset" "$label" "$c_dim" "$detail" "$c_reset"
         else
-            printf 'FAIL %s\n' "$label"
-            failed=1
+            printf '  %s%-4s%s  %s\n' "$color" "$level" "$c_reset" "$label"
         fi
     }
-    check 'Source executable' test -x "$bin/visualis-source"
-    check 'Protocol validator' test -x "$bin/visualis-protocol"
-    check 'Source configuration' test -r "$config"
-    check 'Private configuration permissions' test "$(stat -c %a "$config" 2>/dev/null || true)" = 600
-    if spool=$(setting VISUALIS_SPOOL 2>/dev/null); then
-        check "Writable spool ($spool)" test -d "$spool" -a -w "$spool"
+    check_row() {
+        local label=$1 detail=$2
+        shift 2
+        if "$@" >/dev/null 2>&1; then
+            row OK "$label" "$detail"
+        else
+            row FAIL "$label" "$detail"
+        fi
+    }
+
+    section "Source" 1
+    if [[ -x "$bin/visualis-source" && -x "$bin/visualis-protocol" ]]; then
+        row OK "Binaries" "visualis-source, visualis-protocol"
     else
-        check 'Configured spool' false
+        check_row "Source" "$bin/visualis-source" test -x "$bin/visualis-source"
+        check_row "Validator" "$bin/visualis-protocol" test -x "$bin/visualis-protocol"
     fi
-    if token=$(setting VISUALIS_SOURCE_TOKEN 2>/dev/null); then
-        check 'Source token' test "${#token}" -ge 32 -a "${#token}" -le 256
-    else
-        check 'Source token' false
+    local cfg_perm cfg_ok=1 cfg_note=""
+    cfg_perm=$(stat -c %a "$config" 2>/dev/null || true)
+    token=$(setting VISUALIS_SOURCE_TOKEN 2>/dev/null || true)
+    if [[ ! -r $config ]]; then
+        row FAIL "Config" "$config missing"
+        cfg_ok=0
+    elif [[ $cfg_perm != 600 ]]; then
+        row FAIL "Config" "mode $cfg_perm (expected 600)"
+        cfg_ok=0
+    fi
+    if [[ ${#token} -lt 32 || ${#token} -gt 256 ]]; then
+        row FAIL "Token" "missing or invalid length"
+        cfg_ok=0
     fi
     unset token
-    check 'Systemd user manager' systemctl --user show-environment
-    check 'Source enabled' systemctl --user is-enabled --quiet visualis-source.service
-    check 'Source running' systemctl --user is-active --quiet visualis-source.service
+    if (( cfg_ok )); then
+        cfg_note="${config/#$HOME/\~} (mode 600, token ok)"
+        row OK "Config" "$cfg_note"
+    fi
+    if spool=$(setting VISUALIS_SPOOL 2>/dev/null); then
+        check_row "Spool" "${spool/#$HOME/\~}" test -d "$spool" -a -w "$spool"
+    else
+        row FAIL "Spool" "VISUALIS_SPOOL not configured"
+    fi
+
+    section "Service"
+    local svc_ok=1 svc_notes=()
+    if systemctl --user show-environment >/dev/null 2>&1; then
+        svc_notes+=("user")
+    else
+        row FAIL "systemd" "user manager unavailable"
+        svc_ok=0
+    fi
+    if systemctl --user is-enabled --quiet visualis-source.service >/dev/null 2>&1; then
+        svc_notes+=("enabled")
+    else
+        row FAIL "Service" "visualis-source not enabled"
+        svc_ok=0
+    fi
+    if systemctl --user is-active --quiet visualis-source.service >/dev/null 2>&1; then
+        svc_notes+=("running")
+    else
+        row FAIL "Service" "visualis-source not running"
+        svc_ok=0
+    fi
+    if (( svc_ok )); then
+        row OK "systemd" "$(IFS=', '; printf '%s' "${svc_notes[*]}")"
+    fi
     if bind=$(setting VISUALIS_SOURCE_BIND 2>/dev/null); then
         case "$bind" in
             0.0.0.0:*) bind="127.0.0.1:${bind##*:}" ;;
             '[::]:'*) bind="[::1]:${bind##*:}" ;;
         esac
-        check "Source HTTP health (http://$bind)" curl --noproxy '*' --fail --silent --max-time 3 "http://$bind/health"
+        check_row "Health" "http://$bind" curl --noproxy '*' --fail --silent --max-time 3 "http://$bind/health"
     else
-        check 'Configured source listener' false
+        row FAIL "Listener" "VISUALIS_SOURCE_BIND not configured"
     fi
-    check 'Bundled skill' test -r "$skill"
-    for path in .agents .claude .gemini/config; do
-        check "Skill (~/$path)" cmp -s "$skill" "$HOME/$path/skills/visualis/SKILL.md"
-    done
     if [[ $(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true) != yes ]]; then
-        printf 'INFO User lingering is disabled or unavailable.\n'
+        row INFO "Linger" "disabled"
     fi
+
+    section "Skills"
+    local skills_bad=0
+    [[ -r $skill ]] || { row FAIL "Bundled" "$skill unreadable"; skills_bad=1; }
+    for path in .agents .claude .gemini/config; do
+        if ! cmp -s "$skill" "$HOME/$path/skills/visualis/SKILL.md"; then
+            row FAIL "Skill" "~/$path out of sync"
+            skills_bad=1
+        fi
+    done
+    if (( ! skills_bad )); then
+        row OK "Synced" "bundled, ~/.agents, ~/.claude, ~/.gemini/config"
+    fi
+
+    section "Hardware"
     local cpu_model virt_env="" hwmon_name hwmon_found=""
     cpu_model=$(awk -F: '/^model name[[:space:]]*:/ {sub(/^[[:space:]]+/, "", $2); print $2; exit}' /proc/cpuinfo 2>/dev/null || true)
     if command -v systemd-detect-virt >/dev/null 2>&1; then
@@ -67,32 +144,32 @@ doctor() {
     fi
     if [[ -n $cpu_model ]]; then
         if [[ -n $virt_env && $virt_env != none ]]; then
-            printf 'INFO CPU: %s (virtualized: %s)\n' "$cpu_model" "$virt_env"
+            row INFO "CPU" "$cpu_model ($virt_env)"
         else
-            printf 'INFO CPU: %s\n' "$cpu_model"
+            row INFO "CPU" "$cpu_model"
         fi
     fi
     for path in /sys/class/hwmon/hwmon*/name; do
         [[ -r $path ]] || continue
         hwmon_name=$(<"$path")
         case "$hwmon_name" in
-            k10temp) hwmon_found="$hwmon_name (${path%/name})"; break ;;
-            zenpower) [[ -z $hwmon_found || $hwmon_found == coretemp* ]] && hwmon_found="$hwmon_name (${path%/name})" ;;
-            coretemp) [[ -z $hwmon_found ]] && hwmon_found="$hwmon_name (${path%/name})" ;;
+            k10temp) hwmon_found="$hwmon_name"; break ;;
+            zenpower) [[ -z $hwmon_found || $hwmon_found == coretemp ]] && hwmon_found="$hwmon_name" ;;
+            coretemp) [[ -z $hwmon_found ]] && hwmon_found="$hwmon_name" ;;
         esac
     done
     if [[ -n $hwmon_found ]]; then
-        printf 'OK   CPU temperature sensor (%s)\n' "$hwmon_found"
+        row OK "Temp" "$hwmon_found"
     else
-        printf 'INFO CPU temperature sensor unavailable (no k10temp/zenpower/coretemp under /sys/class/hwmon).\n'
+        row INFO "Temp" "unavailable (no hwmon sensor)"
     fi
     local rapl="/sys/class/powercap/intel-rapl:0/energy_uj"
     if [[ -r $rapl ]]; then
-        printf 'OK   RAPL CPU power telemetry (%s)\n' "$rapl"
+        row OK "RAPL" "$rapl"
     elif [[ -e $rapl ]]; then
-        printf 'INFO RAPL CPU power telemetry is not readable (run make install-rapl-udev).\n'
+        row WARN "RAPL" "unreadable (run make install-rapl-udev)"
     else
-        printf 'INFO RAPL CPU power telemetry unavailable (%s missing; not exposed by kernel/hypervisor).\n' "$rapl"
+        row INFO "RAPL" "unavailable (no powercap)"
     fi
     local resctrl_cfg="" resctrl_root="" resctrl_mon="" resctrl_kind="" resctrl_fstype="" resctrl_file="" resctrl_data="" resctrl_checked=0
     resctrl_cfg=$(setting VISUALIS_RESCTRL_DIR 2>/dev/null || true)
@@ -120,7 +197,7 @@ doctor() {
                     if [[ $fstype == resctrl ]]; then
                         resctrl_kind="native"
                     else
-                        resctrl_kind="mounted:${fstype:-unknown}"
+                        resctrl_kind="${fstype:-mounted}"
                     fi
                     break
                 fi
@@ -140,7 +217,7 @@ doctor() {
             if [[ $resctrl_fstype == resctrl ]]; then
                 resctrl_kind="native"
             elif [[ -n $resctrl_fstype ]]; then
-                resctrl_kind="mounted:$resctrl_fstype"
+                resctrl_kind="$resctrl_fstype"
             fi
         fi
         for resctrl_file in "$resctrl_mon"/mon_L3_*/llc_occupancy "$resctrl_mon"/mon_L3_*/mbm_total_bytes; do
@@ -151,19 +228,19 @@ doctor() {
         done
         if (( resctrl_checked )) && [[ -z $resctrl_data ]]; then
             if [[ $resctrl_fstype == virtiofs ]]; then
-                printf 'WARN resctrl L3 cache telemetry (%s, %s) files read empty (0 bytes; enable --cache=never on host virtiofsd).\n' "$resctrl_mon" "$resctrl_kind"
+                row WARN "resctrl" "$resctrl_mon ($resctrl_kind, 0B; set --cache=never)"
             else
-                printf 'WARN resctrl L3 cache telemetry (%s, %s) files read empty (0 bytes).\n' "$resctrl_mon" "$resctrl_kind"
+                row WARN "resctrl" "$resctrl_mon ($resctrl_kind, 0B)"
             fi
         else
-            printf 'OK   resctrl L3 cache telemetry (%s, %s)\n' "$resctrl_mon" "$resctrl_kind"
+            row OK "resctrl" "$resctrl_mon ($resctrl_kind)"
         fi
     elif [[ -d /sys/fs/resctrl ]]; then
-        printf 'INFO resctrl L3 cache telemetry is not mounted (run make install-resctrl-mount).\n'
+        row INFO "resctrl" "not mounted (run make install-resctrl-mount)"
     elif [[ -n $resctrl_cfg ]]; then
-        printf 'INFO resctrl L3 cache telemetry unavailable (%s missing).\n' "$resctrl_cfg"
+        row INFO "resctrl" "missing ($resctrl_cfg)"
     else
-        printf 'INFO resctrl L3 cache telemetry unavailable (/sys/fs/resctrl missing; not exposed by kernel/CPU/hypervisor).\n'
+        row INFO "resctrl" "unavailable (no /sys/fs/resctrl)"
     fi
     return "$failed"
 }
