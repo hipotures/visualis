@@ -288,5 +288,6 @@ if [[ $bind == 127.* || $bind == '[::1]:'* ]]; then
     printf 'Warning: loopback listener is not reachable from a remote central server.\n' >&2
 fi
 
+printf '\n'
 "$bin_dir/visualis" doctor
-printf 'Run visualis --skill to read the producer instructions.\n'
+printf '\nRun visualis --skill to read the producer instructions.\n'
