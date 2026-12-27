@@ -108,7 +108,8 @@ doctor() {
         svc_ok=0
     fi
     if (( svc_ok )); then
-        row OK "systemd" "$(IFS=', '; printf '%s' "${svc_notes[*]}")"
+        local svc_joined="${svc_notes[*]}"
+        row OK "systemd" "${svc_joined// /, }"
     fi
     if bind=$(setting VISUALIS_SOURCE_BIND 2>/dev/null); then
         case "$bind" in
