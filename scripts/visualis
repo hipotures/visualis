@@ -60,17 +60,47 @@ doctor() {
     if [[ $(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true) != yes ]]; then
         printf 'INFO User lingering is disabled or unavailable.\n'
     fi
+    local cpu_model virt_env="" hwmon_name hwmon_found=""
+    cpu_model=$(awk -F: '/^model name[[:space:]]*:/ {sub(/^[[:space:]]+/, "", $2); print $2; exit}' /proc/cpuinfo 2>/dev/null || true)
+    if command -v systemd-detect-virt >/dev/null 2>&1; then
+        virt_env=$(systemd-detect-virt 2>/dev/null || true)
+    fi
+    if [[ -n $cpu_model ]]; then
+        if [[ -n $virt_env && $virt_env != none ]]; then
+            printf 'INFO CPU: %s (virtualized: %s)\n' "$cpu_model" "$virt_env"
+        else
+            printf 'INFO CPU: %s\n' "$cpu_model"
+        fi
+    fi
+    for path in /sys/class/hwmon/hwmon*/name; do
+        [[ -r $path ]] || continue
+        hwmon_name=$(<"$path")
+        case "$hwmon_name" in
+            k10temp) hwmon_found="$hwmon_name (${path%/name})"; break ;;
+            zenpower) [[ -z $hwmon_found || $hwmon_found == coretemp* ]] && hwmon_found="$hwmon_name (${path%/name})" ;;
+            coretemp) [[ -z $hwmon_found ]] && hwmon_found="$hwmon_name (${path%/name})" ;;
+        esac
+    done
+    if [[ -n $hwmon_found ]]; then
+        printf 'OK   CPU temperature sensor (%s)\n' "$hwmon_found"
+    else
+        printf 'INFO CPU temperature sensor unavailable (no k10temp/zenpower/coretemp under /sys/class/hwmon).\n'
+    fi
     local rapl="/sys/class/powercap/intel-rapl:0/energy_uj"
     if [[ -r $rapl ]]; then
         printf 'OK   RAPL CPU power telemetry (%s)\n' "$rapl"
     elif [[ -e $rapl ]]; then
         printf 'INFO RAPL CPU power telemetry is not readable (run make install-rapl-udev).\n'
+    else
+        printf 'INFO RAPL CPU power telemetry unavailable (%s missing; not exposed by kernel/hypervisor).\n' "$rapl"
     fi
     local resctrl="/sys/fs/resctrl/mon_data"
     if [[ -d $resctrl ]]; then
         printf 'OK   resctrl L3 cache telemetry (%s)\n' "$resctrl"
     elif [[ -d /sys/fs/resctrl ]]; then
         printf 'INFO resctrl L3 cache telemetry is not mounted (run make install-resctrl-mount).\n'
+    else
+        printf 'INFO resctrl L3 cache telemetry unavailable (/sys/fs/resctrl missing; not exposed by kernel/CPU/hypervisor).\n'
     fi
     return "$failed"
 }
