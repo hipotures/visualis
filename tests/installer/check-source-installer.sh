@@ -108,4 +108,55 @@ HOME="$tmp/all-explicit-home" bash "$installer" --bind 0.0.0.0:8790 --no-linger 
 grep -Fxq 'VISUALIS_SOURCE_BIND=0.0.0.0:8790' "$tmp/all-explicit-home/.config/visualis/source.env"
 HOME="$tmp/ipv6-home" bash "$installer" --bind '[::]:8790' --no-linger > "$tmp/ipv6-output"
 grep -Fxq 'VISUALIS_SOURCE_BIND=[::]:8790' "$tmp/ipv6-home/.config/visualis/source.env"
+# Exercise legacy detection in doctor and safe migration in visualis migrate.
+legacy_home="$tmp/legacy-home"
+legacy_session="$tmp/legacy-session"
+legacy_token="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+mkdir -p "$legacy_home/.config/machina-visualis" "$legacy_home/.local/share/machina-visualis/spool" \
+    "$legacy_home/.local/state/agent-angel/runs/run-1" "$legacy_session/.a2" "$legacy_home/.local/bin"
+printf 'MV_SPOOL=%s/.local/share/machina-visualis/spool\nMV_SOURCE_BIND=127.0.0.1:8790\nMV_SOURCE_TOKEN=%s\n' \
+    "$legacy_home" "$legacy_token" > "$legacy_home/.config/machina-visualis/source.env"
+chmod 600 "$legacy_home/.config/machina-visualis/source.env"
+touch "$legacy_home/.local/share/machina-visualis/spool/sample.json"
+printf '{}' > "$legacy_home/.local/state/agent-angel/runs/run-1/mv-outage.json"
+printf 'run-1 exp-1\n' > "$legacy_session/.a2/mv-experiment"
+cp "$repo/scripts/visualis" "$legacy_home/.local/bin/visualis"
+chmod 755 "$legacy_home/.local/bin/visualis"
+# doctor reports legacy items without hiding the health check output
+legacy_doctor=$(HOME="$legacy_home" "$legacy_home/.local/bin/visualis" doctor || true)
+grep -Fq 'INFO  Config' <<< "$legacy_doctor"
+grep -Fq 'INFO  Data' <<< "$legacy_doctor"
+grep -Fq 'MV_SPOOL -> VISUALIS_SPOOL' <<< "$legacy_doctor"
+grep -Fq 'mv-outage.json -> ' <<< "$legacy_doctor"
+! grep -Fq "$legacy_token" <<< "$legacy_doctor"
+# --dry-run does not modify disk
+dry_out=$(HOME="$legacy_home" "$legacy_home/.local/bin/visualis" migrate --dry-run "$legacy_session")
+grep -Fq 'PLAN config directory' <<< "$dry_out"
+grep -Fq 'PLAN data directory' <<< "$dry_out"
+grep -Fq 'PLAN config key' <<< "$dry_out"
+grep -Fq 'PLAN outage marker' <<< "$dry_out"
+grep -Fq 'PLAN experiment registration' <<< "$dry_out"
+! grep -Fq "$legacy_token" <<< "$dry_out"
+[[ -d $legacy_home/.config/machina-visualis ]]
+[[ -f $legacy_session/.a2/mv-experiment ]]
+# actual migrate renames paths and keys, keeping permissions and token intact
+mig_out=$(HOME="$legacy_home" "$legacy_home/.local/bin/visualis" migrate "$legacy_session")
+! grep -Fq "$legacy_token" <<< "$mig_out"
+[[ ! -e $legacy_home/.config/machina-visualis ]]
+[[ -f $legacy_home/.config/visualis/source.env ]]
+[[ $(stat -c %a "$legacy_home/.config/visualis/source.env") == 600 ]]
+grep -Fxq "VISUALIS_SPOOL=$legacy_home/.local/share/visualis/spool" "$legacy_home/.config/visualis/source.env"
+grep -Fxq 'VISUALIS_SOURCE_BIND=127.0.0.1:8790' "$legacy_home/.config/visualis/source.env"
+grep -Fxq "VISUALIS_SOURCE_TOKEN=$legacy_token" "$legacy_home/.config/visualis/source.env"
+[[ -f $legacy_home/.local/share/visualis/spool/sample.json ]]
+[[ -f $legacy_home/.local/state/agent-angel/runs/run-1/visualis-outage.json ]]
+[[ -f $legacy_session/.a2/visualis-experiment ]]
+# second run is idempotent
+idem_out=$(HOME="$legacy_home" "$legacy_home/.local/bin/visualis" migrate "$legacy_session")
+grep -Fxq 'Summary: migrated=0 planned=0 skipped=0' <<< "$idem_out"
+# conflict is skipped without clobbering
+mkdir -p "$legacy_home/.config/machina-visualis"
+conflict_out=$(HOME="$legacy_home" "$legacy_home/.local/bin/visualis" migrate)
+grep -Fq 'SKIP config directory' <<< "$conflict_out"
+[[ -d $legacy_home/.config/machina-visualis ]]
 printf 'Installer control-flow tests passed.\n'

@@ -3,19 +3,107 @@
 set -euo pipefail
 
 bin="$HOME/.local/bin"
-config="$HOME/.config/visualis/source.env"
+config_dir="$HOME/.config/visualis"
+config="$config_dir/source.env"
+legacy_config_dir="$HOME/.config/machina-visualis"
+legacy_config="$legacy_config_dir/source.env"
 share="$HOME/.local/share/visualis"
+legacy_share="$HOME/.local/share/machina-visualis"
 skill="$share/skills/visualis/SKILL.md"
+legacy_unit="$HOME/.config/systemd/user/mv-source.service"
+runs_dir="$HOME/.local/state/agent-angel/runs"
 
-setting() {
-    local value
-    value=$(sed -n "s/^$1=//p" "$config") || return 1
+active_config() {
+    if [[ -e $config || -L $config ]]; then
+        printf '%s\n' "$config"
+    elif [[ -e $legacy_config || -L $legacy_config ]]; then
+        printf '%s\n' "$legacy_config"
+    else
+        printf '%s\n' "$config"
+    fi
+}
+
+setting_in() {
+    local file=$1 key=$2 value
+    [[ -r $file ]] || return 1
+    value=$(sed -n "s/^$key=//p" "$file") || return 1
     [[ -n $value && $value != *$'\n'* ]] || return 1
     printf '%s\n' "$value"
 }
 
+setting() {
+    local key=$1 file legacy_key=
+    file=$(active_config)
+    if setting_in "$file" "$key"; then
+        return 0
+    fi
+    case "$key" in
+        VISUALIS_SPOOL) legacy_key=MV_SPOOL ;;
+        VISUALIS_SOURCE_BIND) legacy_key=MV_SOURCE_BIND ;;
+        VISUALIS_SOURCE_TOKEN) legacy_key=MV_SOURCE_TOKEN ;;
+        VISUALIS_HOST_MONITOR_SECONDS) legacy_key=MV_HOST_MONITOR_SECONDS ;;
+    esac
+    [[ -n $legacy_key ]] || return 1
+    setting_in "$file" "$legacy_key"
+}
+
+legacy_env_keys() {
+    local file=$1 key
+    [[ -r $file ]] || return 0
+    for key in MV_SPOOL MV_SOURCE_BIND MV_SOURCE_TOKEN MV_HOST_MONITOR_SECONDS; do
+        if grep -q "^${key}=" "$file"; then
+            printf '%s\n' "$key"
+        fi
+    done
+}
+
+report_legacy() {
+    local found=0 file key spool name old
+    note() {
+        local label=$1 detail=$2
+        if (( ! found )); then
+            section "Legacy"
+            found=1
+        fi
+        row INFO "$label" "$detail"
+    }
+    [[ -e $legacy_config_dir || -L $legacy_config_dir ]] \
+        && note "Config" "$legacy_config_dir -> $config_dir"
+    [[ -e $legacy_share || -L $legacy_share ]] \
+        && note "Data" "$legacy_share -> $share"
+    for file in "$config" "$legacy_config"; do
+        [[ -r $file ]] || continue
+        while IFS= read -r key; do
+            note "Key" "$key -> VISUALIS_${key#MV_} ($file)"
+        done < <(legacy_env_keys "$file")
+        if spool=$(setting_in "$file" VISUALIS_SPOOL 2>/dev/null) \
+            && [[ $spool == "$legacy_share" || $spool == "$legacy_share/"* ]]; then
+            note "Spool" "$spool points to $legacy_share ($file)"
+        fi
+    done
+    [[ -e $legacy_unit || -L $legacy_unit ]] \
+        && note "Unit" "$legacy_unit -> $HOME/.config/systemd/user/visualis-source.service"
+    for name in mv-source mv-protocol machina-visualis; do
+        [[ -e "$bin/$name" || -L "$bin/$name" ]] && note "Binary" "$bin/$name"
+    done
+    for name in .agents .claude .gemini/config; do
+        old="$HOME/$name/skills/machina-visualis"
+        [[ -e $old || -L $old ]] && note "Skill" "$old -> $HOME/$name/skills/visualis"
+    done
+    if [[ -d $runs_dir ]]; then
+        for old in "$runs_dir"/*/mv-outage.json; do
+            [[ -e $old || -L $old ]] || continue
+            note "Marker" "$old -> ${old%mv-outage.json}visualis-outage.json"
+        done
+    fi
+    if (( found )); then
+        row INFO "Migrate" "run 'visualis migrate --dry-run' or 'visualis migrate'"
+    fi
+}
+
 doctor() {
-    local failed=0 spool bind token path
+    local failed=0 spool bind token path cfg
+    cfg=$(active_config)
     local c_reset="" c_bold="" c_dim="" c_green="" c_red="" c_yellow="" c_cyan=""
     if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
         c_reset=$'\033[0m'
@@ -63,10 +151,10 @@ doctor() {
         check_row "Validator" "$bin/visualis-protocol" test -x "$bin/visualis-protocol"
     fi
     local cfg_perm cfg_ok=1 cfg_note=""
-    cfg_perm=$(stat -c %a "$config" 2>/dev/null || true)
+    cfg_perm=$(stat -c %a "$cfg" 2>/dev/null || true)
     token=$(setting VISUALIS_SOURCE_TOKEN 2>/dev/null || true)
-    if [[ ! -r $config ]]; then
-        row FAIL "Config" "$config missing"
+    if [[ ! -r $cfg ]]; then
+        row FAIL "Config" "$cfg missing"
         cfg_ok=0
     elif [[ $cfg_perm != 600 ]]; then
         row FAIL "Config" "mode $cfg_perm (expected 600)"
@@ -78,7 +166,7 @@ doctor() {
     fi
     unset token
     if (( cfg_ok )); then
-        cfg_note="${config/#$HOME/\~} (mode 600, token ok)"
+        cfg_note="${cfg/#$HOME/\~} (mode 600, token ok)"
         row OK "Config" "$cfg_note"
     fi
     if spool=$(setting VISUALIS_SPOOL 2>/dev/null); then
@@ -243,7 +331,181 @@ doctor() {
     else
         row INFO "resctrl" "unavailable (no /sys/fs/resctrl)"
     fi
+    report_legacy
     return "$failed"
+}
+
+migrate() {
+    local dry_run=0 migrated=0 planned=0 skipped=0
+    local share_migrated=0 dirs=() dir old new name file tmp changed line key value new_key target_spool
+    while (($#)); do
+        case "$1" in
+            --dry-run) dry_run=1; shift ;;
+            -h|--help)
+                cat <<'HELP'
+Usage: visualis migrate [--dry-run] [SESSION_DIR ...]
+
+Rename legacy machina-visualis / mv paths and configuration keys to visualis
+names without overwriting existing targets. Pass session directories to also
+rename .a2/mv-experiment to .a2/visualis-experiment.
+HELP
+                return 0
+                ;;
+            -*) printf 'Unknown migrate option: %s\n' "$1" >&2; return 2 ;;
+            *) dirs+=("$1"); shift ;;
+        esac
+    done
+
+    move_item() {
+        local label=$1 src=$2 dst=$3
+        [[ -e $src || -L $src ]] || return 1
+        if [[ -e $dst || -L $dst ]]; then
+            printf 'SKIP %s: %s already exists\n' "$label" "$dst"
+            skipped=$((skipped + 1))
+            return 1
+        fi
+        if (( dry_run )); then
+            printf 'PLAN %s: %s -> %s\n' "$label" "$src" "$dst"
+            planned=$((planned + 1))
+            return 0
+        fi
+        mkdir -p -- "$(dirname -- "$dst")"
+        mv -- "$src" "$dst"
+        printf 'DONE %s: %s -> %s\n' "$label" "$src" "$dst"
+        migrated=$((migrated + 1))
+        return 0
+    }
+
+    if [[ -e $legacy_config_dir || -L $legacy_config_dir ]]; then
+        if [[ ! -e $config_dir && ! -L $config_dir ]]; then
+            move_item 'config directory' "$legacy_config_dir" "$config_dir" || true
+        elif [[ -e $legacy_config || -L $legacy_config ]] && [[ ! -e $config && ! -L $config ]]; then
+            move_item 'source configuration' "$legacy_config" "$config" || true
+        else
+            printf 'SKIP config directory: %s already exists\n' "$config_dir"
+            skipped=$((skipped + 1))
+        fi
+    fi
+
+    if [[ -e $legacy_share || -L $legacy_share ]]; then
+        if [[ ! -e $share && ! -L $share ]]; then
+            if move_item 'data directory' "$legacy_share" "$share"; then
+                share_migrated=1
+            fi
+        elif [[ -e "$legacy_share/spool" || -L "$legacy_share/spool" ]] \
+            && [[ ! -e "$share/spool" && ! -L "$share/spool" ]]; then
+            if move_item 'spool directory' "$legacy_share/spool" "$share/spool"; then
+                share_migrated=1
+            fi
+        else
+            printf 'SKIP data directory: %s already exists\n' "$share"
+            skipped=$((skipped + 1))
+        fi
+    fi
+
+    # Rewrite legacy MV_* keys and stale machina-visualis spool prefix in source.env.
+    file=$config
+    if (( dry_run )) && [[ ! -r $file && -r $legacy_config ]]; then
+        file=$legacy_config
+    fi
+    if [[ -r $file ]]; then
+        changed=0
+        if (( ! dry_run )); then
+            tmp=$(mktemp "$(dirname -- "$file")/.source.env.XXXXXXXX")
+        fi
+        while IFS= read -r line || [[ -n $line ]]; do
+            key=${line%%=*}
+            if [[ $line == *=* ]]; then
+                value=${line#*=}
+                new_key=
+                case "$key" in
+                    MV_SPOOL) new_key=VISUALIS_SPOOL ;;
+                    MV_SOURCE_BIND) new_key=VISUALIS_SOURCE_BIND ;;
+                    MV_SOURCE_TOKEN) new_key=VISUALIS_SOURCE_TOKEN ;;
+                    MV_HOST_MONITOR_SECONDS) new_key=VISUALIS_HOST_MONITOR_SECONDS ;;
+                esac
+                if [[ -n $new_key ]]; then
+                    if grep -q "^${new_key}=" "$file"; then
+                        printf 'SKIP config key %s in %s: %s already present\n' "$key" "$file" "$new_key"
+                        skipped=$((skipped + 1))
+                    else
+                        changed=1
+                        if (( dry_run )); then
+                            printf 'PLAN config key in %s: %s -> %s\n' "$file" "$key" "$new_key"
+                            planned=$((planned + 1))
+                        else
+                            printf 'DONE config key in %s: %s -> %s\n' "$file" "$key" "$new_key"
+                            migrated=$((migrated + 1))
+                        fi
+                        key=$new_key
+                        line="${key}=${value}"
+                    fi
+                fi
+                if [[ $key == VISUALIS_SPOOL ]] \
+                    && [[ $value == "$legacy_share" || $value == "$legacy_share/"* ]]; then
+                    target_spool="${share}${value#"$legacy_share"}"
+                    if (( share_migrated )) || [[ -d $target_spool ]]; then
+                        changed=1
+                        if (( dry_run )); then
+                            printf 'PLAN spool path in %s: %s -> %s\n' "$file" "$value" "$target_spool"
+                            planned=$((planned + 1))
+                        else
+                            printf 'DONE spool path in %s: %s -> %s\n' "$file" "$value" "$target_spool"
+                            migrated=$((migrated + 1))
+                        fi
+                        line="VISUALIS_SPOOL=${target_spool}"
+                    fi
+                fi
+            fi
+            if (( ! dry_run )); then
+                printf '%s\n' "$line" >> "$tmp"
+            fi
+        done < "$file"
+        if (( ! dry_run )); then
+            if (( changed )); then
+                chmod 600 "$tmp"
+                mv -f -- "$tmp" "$file"
+            else
+                rm -f -- "$tmp"
+            fi
+        fi
+    fi
+
+    for name in .agents .claude .gemini/config; do
+        old="$HOME/$name/skills/machina-visualis"
+        new="$HOME/$name/skills/visualis"
+        if [[ -e $old || -L $old ]]; then
+            move_item 'skill directory' "$old" "$new" || true
+        fi
+    done
+
+    if [[ -d $runs_dir ]]; then
+        for old in "$runs_dir"/*/mv-outage.json; do
+            [[ -e $old || -L $old ]] || continue
+            move_item 'outage marker' "$old" "${old%mv-outage.json}visualis-outage.json" || true
+        done
+    fi
+
+    for dir in "${dirs[@]+"${dirs[@]}"}"; do
+        old="$dir/.a2/mv-experiment"
+        new="$dir/.a2/visualis-experiment"
+        if [[ -e $old || -L $old ]]; then
+            move_item 'experiment registration' "$old" "$new" || true
+        fi
+    done
+
+    if [[ -e $legacy_unit || -L $legacy_unit ]]; then
+        printf 'SKIP systemd unit %s: replace manually or re-run scripts/install.sh for visualis-source.service\n' "$legacy_unit"
+        skipped=$((skipped + 1))
+    fi
+    for name in mv-source mv-protocol machina-visualis; do
+        if [[ -e "$bin/$name" || -L "$bin/$name" ]]; then
+            printf 'SKIP executable %s: remove manually after verifying visualis installation\n' "$bin/$name"
+            skipped=$((skipped + 1))
+        fi
+    done
+
+    printf 'Summary: migrated=%d planned=%d skipped=%d\n' "$migrated" "$planned" "$skipped"
 }
 
 polls() {
@@ -262,6 +524,7 @@ polls() {
 case "${1:---help}" in
     --skill|skill) cat "$skill" ;;
     doctor) doctor ;;
+    migrate) shift; migrate "$@" ;;
     polls) polls ;;
     spool) setting VISUALIS_SPOOL ;;
     sandbox) shift; exec "$bin/visualis-source" sandbox "$@" ;;
@@ -271,7 +534,9 @@ case "${1:---help}" in
         cat <<'HELP'
 Usage: visualis COMMAND
 
-  doctor          Check the local installation and source health
+  doctor          Check the local installation, source health and legacy names
+  migrate [--dry-run] [SESSION_DIR ...]
+                  Rename legacy machina-visualis / mv paths and keys to visualis
   polls           Show the last 100 server spool polls (in-memory ring buffer)
   --skill         Print the producer skill
   spool           Print the configured producer spool path
