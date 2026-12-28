@@ -1,5 +1,6 @@
 ---
 name: visualis
+version: "2026-12-28.1 (118ceef6)"
 description: Instrument scientific or engineering experiments for Visualis using immutable versioned JSON definitions, ECharts options, and atomic per-measurement files. Use when asked to add live telemetry or publish a static experiment dashboard.
 ---
 

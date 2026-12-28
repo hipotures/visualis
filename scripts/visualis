@@ -101,6 +101,26 @@ report_legacy() {
     fi
 }
 
+skill_body_hash() {
+    awk 'BEGIN{fm=0} fm<2 && $0=="---"{fm++; next} fm>=2{print}' "$1" | sha256sum | cut -c1-8
+}
+
+skill_version() {
+    local file=$1
+    [[ -r $file ]] || return 1
+    awk '
+        BEGIN { fm = 0 }
+        fm < 2 && $0 == "---" { fm++; next }
+        fm == 1 && $0 ~ /^version:[[:space:]]*/ {
+            sub(/^version:[[:space:]]*/, "")
+            sub(/^["'\'']/, "")
+            sub(/["'\'']$/, "")
+            print
+            exit
+        }
+    ' "$file"
+}
+
 doctor() {
     local failed=0 spool bind token path cfg
     cfg=$(active_config)
@@ -213,16 +233,37 @@ doctor() {
     fi
 
     section "Skills"
-    local skills_bad=0
-    [[ -r $skill ]] || { row FAIL "Bundled" "$skill unreadable"; skills_bad=1; }
+    local skills_bad=0 skill_ver="" skill_declared="" skill_actual="" copy_ver=""
+    if [[ ! -r $skill ]]; then
+        row FAIL "Bundled" "$skill unreadable"
+        skills_bad=1
+    else
+        skill_ver=$(skill_version "$skill" 2>/dev/null || true)
+        skill_actual=$(skill_body_hash "$skill" 2>/dev/null || true)
+        if [[ $skill_ver =~ \(([0-9a-fA-F]{8})\)$ ]]; then
+            skill_declared=${BASH_REMATCH[1]}
+            if [[ ${skill_declared,,} != "${skill_actual,,}" ]]; then
+                row WARN "Hash" "declared $skill_ver, actual body $skill_actual"
+            fi
+        fi
+    fi
     for path in .agents .claude .gemini/config; do
         if ! cmp -s "$skill" "$HOME/$path/skills/visualis/SKILL.md"; then
-            row FAIL "Skill" "~/$path out of sync"
+            copy_ver=$(skill_version "$HOME/$path/skills/visualis/SKILL.md" 2>/dev/null || true)
+            if [[ -n $copy_ver ]]; then
+                row FAIL "Skill" "~/$path out of sync ($copy_ver)"
+            else
+                row FAIL "Skill" "~/$path out of sync (missing or unversioned)"
+            fi
             skills_bad=1
         fi
     done
     if (( ! skills_bad )); then
-        row OK "Synced" "bundled, ~/.agents, ~/.claude, ~/.gemini/config"
+        if [[ -n $skill_ver ]]; then
+            row OK "Synced" "$skill_ver (bundled, ~/.agents, ~/.claude, ~/.gemini/config)"
+        else
+            row OK "Synced" "bundled, ~/.agents, ~/.claude, ~/.gemini/config"
+        fi
     fi
 
     section "Hardware"

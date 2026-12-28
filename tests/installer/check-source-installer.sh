@@ -159,4 +159,10 @@ mkdir -p "$legacy_home/.config/machina-visualis"
 conflict_out=$(HOME="$legacy_home" "$legacy_home/.local/bin/visualis" migrate)
 grep -Fq 'SKIP config directory' <<< "$conflict_out"
 [[ -d $legacy_home/.config/machina-visualis ]]
+# Verify bundled SKILL.md version embeds the matching body SHA-256 prefix.
+bundled_skill="$repo/skills/visualis/SKILL.md"
+declared_ver=$(awk 'BEGIN{fm=0} fm<2 && $0=="---"{fm++; next} fm==1 && $0~/^version:[[:space:]]*/{sub(/^version:[[:space:]]*/,""); sub(/^["'\'']/,""); sub(/["'\'']$/,""); print; exit}' "$bundled_skill")
+actual_hash=$(awk 'BEGIN{fm=0} fm<2 && $0=="---"{fm++; next} fm>=2{print}' "$bundled_skill" | sha256sum | cut -c1-8)
+[[ $declared_ver =~ \(([0-9a-f]{8})\)$ ]] || { printf 'Missing or invalid version hash in %s: %s\n' "$bundled_skill" "$declared_ver" >&2; exit 1; }
+[[ ${BASH_REMATCH[1]} == "$actual_hash" ]] || { printf 'SKILL.md body hash mismatch: declared=%s actual=%s\n' "${BASH_REMATCH[1]}" "$actual_hash" >&2; exit 1; }
 printf 'Installer control-flow tests passed.\n'

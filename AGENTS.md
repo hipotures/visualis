@@ -31,3 +31,17 @@ Keep the source transport authentication separate from the central user interfac
 Use web/assets/shell.js and web/assets/shell.css for the shared application shell on
 the public demo and the live server. Keep branding, theme
 controls and navigation markup in that shared code; do not fork their styles.
+
+## Skill versioning
+
+Whenever you edit the body of `skills/visualis/SKILL.md`, update the YAML
+frontmatter `version` field to `"YYYY-MM-DD.N (<body-sha8>)"` (increment `N`
+for multiple changes on the same UTC date; reset to `1` on a new date).
+`<body-sha8>` is the first 8 lowercase hex characters of SHA-256 over the
+markdown body strictly after the closing `---` line of the frontmatter (changing
+`version:` itself does not affect this hash):
+`awk 'BEGIN{fm=0} fm<2 && $0=="---"{fm++; next} fm>=2{print}' skills/visualis/SKILL.md | sha256sum | cut -c1-8`.
+`tests/installer/check-source-installer.sh` checks that the declared hash
+matches the actual body hash. Enable the auto-bump hook once per clone with
+`git config core.hooksPath .githooks` (`.githooks/pre-commit` updates `version`
+and re-stages `skills/*/SKILL.md` automatically when the body hash changes).
