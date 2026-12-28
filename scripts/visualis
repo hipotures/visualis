@@ -539,12 +539,51 @@ HELP
         printf 'SKIP systemd unit %s: replace manually or re-run scripts/install.sh for visualis-source.service\n' "$legacy_unit"
         skipped=$((skipped + 1))
     fi
-    for name in mv-source mv-protocol machina-visualis; do
-        if [[ -e "$bin/$name" || -L "$bin/$name" ]]; then
-            printf 'SKIP executable %s: remove manually after verifying visualis installation\n' "$bin/$name"
+
+    source_healthy() {
+        local bind
+        systemctl --user is-active --quiet visualis-source.service >/dev/null 2>&1 || return 1
+        bind=$(setting VISUALIS_SOURCE_BIND 2>/dev/null) || return 1
+        case "$bind" in
+            0.0.0.0:*) bind="127.0.0.1:${bind##*:}" ;;
+            '[::]:'*) bind="[::1]:${bind##*:}" ;;
+        esac
+        curl --noproxy '*' --fail --silent --max-time 3 "http://$bind/health" >/dev/null 2>&1
+    }
+
+    remove_legacy_binary() {
+        local old_name=$1 new_name=$2 old_path="$bin/$1" new_path="$bin/$2"
+        [[ -e $old_path || -L $old_path ]] || return 0
+        if [[ ! -x $new_path ]]; then
+            printf 'SKIP executable %s: replacement %s is missing or not executable\n' "$old_path" "$new_path"
             skipped=$((skipped + 1))
+            return 0
         fi
-    done
+        if [[ $old_name == mv-source ]]; then
+            if systemctl --user is-active --quiet mv-source.service >/dev/null 2>&1; then
+                printf 'SKIP executable %s: mv-source.service is still active\n' "$old_path"
+                skipped=$((skipped + 1))
+                return 0
+            fi
+            if ! source_healthy; then
+                printf 'SKIP executable %s: visualis-source.service is not healthy\n' "$old_path"
+                skipped=$((skipped + 1))
+                return 0
+            fi
+        fi
+        if (( dry_run )); then
+            printf 'PLAN remove legacy executable: %s (replaced by %s)\n' "$old_path" "$new_name"
+            planned=$((planned + 1))
+        else
+            rm -f -- "$old_path"
+            printf 'DONE remove legacy executable: %s (replaced by %s)\n' "$old_path" "$new_name"
+            migrated=$((migrated + 1))
+        fi
+    }
+
+    remove_legacy_binary mv-source visualis-source
+    remove_legacy_binary mv-protocol visualis-protocol
+    remove_legacy_binary machina-visualis visualis
 
     printf 'Summary: migrated=%d planned=%d skipped=%d\n' "$migrated" "$planned" "$skipped"
 }

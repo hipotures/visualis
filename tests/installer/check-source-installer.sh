@@ -159,6 +159,36 @@ mkdir -p "$legacy_home/.config/machina-visualis"
 conflict_out=$(HOME="$legacy_home" "$legacy_home/.local/bin/visualis" migrate)
 grep -Fq 'SKIP config directory' <<< "$conflict_out"
 [[ -d $legacy_home/.config/machina-visualis ]]
+# legacy binaries are skipped until replacement exists and source is healthy, then removed
+rmdir "$legacy_home/.config/machina-visualis"
+printf '#!/bin/sh\nexit 0\n' > "$legacy_home/.local/bin/mv-source"
+printf '#!/bin/sh\nexit 0\n' > "$legacy_home/.local/bin/mv-protocol"
+printf '#!/bin/sh\nexit 0\n' > "$legacy_home/.local/bin/visualis-source"
+printf '#!/bin/sh\nexit 0\n' > "$legacy_home/.local/bin/visualis-protocol"
+chmod 755 "$legacy_home/.local/bin/mv-"* "$legacy_home/.local/bin/visualis-"*
+bin_mock="$tmp/bin-mock"
+mkdir -p "$bin_mock"
+cat > "$bin_mock/systemctl" <<'EOF'
+#!/usr/bin/env bash
+if [[ $* == '--user is-active --quiet visualis-source.service' ]]; then exit 0; fi
+exit 3
+EOF
+cat > "$bin_mock/curl" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+chmod 755 "$bin_mock/"*
+bin_skip=$(HOME="$legacy_home" PATH="$tmp/mock:$PATH" "$legacy_home/.local/bin/visualis" migrate)
+grep -Fq 'SKIP executable' <<< "$bin_skip"
+[[ -e $legacy_home/.local/bin/mv-source ]]
+bin_plan=$(HOME="$legacy_home" PATH="$bin_mock:$PATH" "$legacy_home/.local/bin/visualis" migrate --dry-run)
+grep -Fq 'PLAN remove legacy executable' <<< "$bin_plan"
+[[ -e $legacy_home/.local/bin/mv-source ]]
+bin_done=$(HOME="$legacy_home" PATH="$bin_mock:$PATH" "$legacy_home/.local/bin/visualis" migrate)
+grep -Fq 'DONE remove legacy executable' <<< "$bin_done"
+[[ ! -e $legacy_home/.local/bin/mv-source && ! -e $legacy_home/.local/bin/mv-protocol ]]
+bin_clean=$(HOME="$legacy_home" PATH="$bin_mock:$PATH" "$legacy_home/.local/bin/visualis" migrate)
+grep -Fxq 'Summary: migrated=0 planned=0 skipped=0' <<< "$bin_clean"
 # Verify bundled SKILL.md version embeds the matching body SHA-256 prefix.
 bundled_skill="$repo/skills/visualis/SKILL.md"
 declared_ver=$(awk 'BEGIN{fm=0} fm<2 && $0=="---"{fm++; next} fm==1 && $0~/^version:[[:space:]]*/{sub(/^version:[[:space:]]*/,""); sub(/^["'\'']/,""); sub(/["'\'']$/,""); print; exit}' "$bundled_skill")
