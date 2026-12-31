@@ -880,12 +880,14 @@ function renderExperiments() {
   renderPagination('experiment',items.length,renderExperiments);
   $('experiment-list').replaceChildren(...items.slice(start,start+pagination.size).map(e => {
     const row = document.createElement('tr');
-    const title = document.createElement('td');
-    title.append(el('strong',shortTitle(e.title)),el('span',e.id,'visualis-experiment-id'));
-    if(e.parts)title.append(el('span',e.parts.length+' runs','tm-meta'));
+    const title = el('td','','visualis-archive-label');
+    const id=el('span',e.id,'visualis-experiment-id');
+    id.title=e.id;
+    title.append(el('strong',shortTitle(e.title)),id);
     // Detailed descriptions remain on the dashboard and searchable in the archive.
     title.title=[e.title,e.description].filter(Boolean).join('\n');
     const count = el('td',number.format(e.count),'tm-num');
+    if(e.parts)count.append(el('div',number.format(e.parts.length)+' runs','tm-meta'));
     const status = el('td','');
     const [label,tone] = statusInfo(e);
     const badge=el('span',e.archived?'Archived':label,'tm-badge tm-badge--'+(e.archived?'pending':tone));
@@ -898,8 +900,12 @@ function renderExperiments() {
     controls.className='visualis-experiment-actions';
     const dashboardButton=dashboardAction(e.id);
     controls.append(dashboardButton,archiveAction(e.id),archiveToggle('experiment',e));
-    const session=el('td',e.session?.title||'—');
-    if(e.session)session.append(el('span',e.session.group_title,'visualis-experiment-description'));
+    const session=el('td','','visualis-archive-label');
+    session.append(el('span',e.session?.title||'—'));
+    if(e.session){
+      session.append(el('span',e.session.group_title,'visualis-experiment-description'));
+      session.title=[e.session.title,e.session.group_title].join('\n');
+    }
     const result=el('td','','tm-num visualis-archive-metric');
     const target=el('td','','tm-num visualis-archive-metric');
     const delta=el('td','','tm-num visualis-archive-metric');

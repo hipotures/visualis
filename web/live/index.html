@@ -38,7 +38,8 @@
 .visualis-header-settings {display:flex;align-items:center;gap:var(--tm-space-3);flex-wrap:wrap;margin:0 0 var(--tm-space-2)}
 .visualis-header-field {display:flex;align-items:baseline;gap:var(--tm-space-1);font-size:var(--tm-text-sm)}
 .visualis-header-field strong {font-family:var(--tm-font-mono);font-weight:500}
-.visualis-experiment-description {display:block;max-width:70ch;color:var(--tm-text-2);font-size:var(--tm-text-xs);overflow-wrap:anywhere}
+.visualis-archive-label > * {display:block;max-width:min(58ch,80vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.visualis-experiment-description {color:var(--tm-text-2);font-size:var(--tm-text-xs)}
 .visualis-rank-overview {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:center;gap:clamp(.65rem,2vw,2rem);margin:0 0 var(--tm-space-3);padding:var(--tm-space-2) 0;border-block:1px solid var(--tm-line-3)}
 .visualis-rank-overview > div {display:grid;gap:var(--tm-space-1);min-width:0}
 .visualis-rank-overview .tm-meta {white-space:nowrap}
@@ -141,7 +142,7 @@
 .visualis-matrix-legend {margin:0 0 var(--tm-space-3)}
 .visualis-session-block {margin-bottom:var(--tm-space-4)}
 .visualis-session-block h3 {margin:0;padding:var(--tm-space-2) 0}
-.visualis-experiment-id {display:block;font:var(--tm-text-xs)/1.5 var(--tm-font-mono);color:var(--tm-text-2)}
+.visualis-experiment-id {font:var(--tm-text-xs)/1.5 var(--tm-font-mono);color:var(--tm-text-2)}
 #message {min-width:0;overflow-wrap:anywhere;color:var(--tm-text-2);font-size:var(--tm-text-xs);margin:0}
 #message[data-error] {color:var(--tm-danger);font-size:var(--tm-text-sm);padding:var(--tm-space-3);background:var(--tm-danger-soft);border:1px solid var(--tm-danger-line);margin-bottom:var(--tm-space-4)}
 #message:empty {display:none}
