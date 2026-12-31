@@ -81,13 +81,13 @@ WHERE experiment_id='new-run' AND id='startup';
 SQL
 api 'archives/new-run?since_ms=20000001&latest_snapshots=true' |
   jq -e '.measurements|length==1 and .[0].resources.inventory.cpu_model=="Fixture CPU"'
-# A late update to an older run must not reorder the start-based archive.
+# The API retains start order. The viewer sorts by the latest observation.
 sqlite3 -bail "$db" <<'SQL'
 INSERT INTO measurements(experiment_id,id,version,observed_ms,payload,source_id)
 SELECT experiment_id,'late-completion',version,30000000,json_set(payload,'$.measurement_id','late-completion','$.observed_at','1970-01-01T08:20:00Z','$.status','completed'),source_id
 FROM measurements WHERE experiment_id='demo-tensor' AND id='m00001';
 SQL
-api experiments | jq -e '.experiments[0].id=="new-run" and .experiments[1].started==1000 and .experiments[1].status=="completed"'
+api experiments | jq -e '.experiments[0].id=="new-run" and .experiments[1].started==1000 and .experiments[1].latest==30000000 and .experiments[1].status=="completed"'
 # Session metadata is opt-in. The old definition remains unassigned.
 sqlite3 -bail "$db" <<'SQL'
 INSERT INTO definitions SELECT 'ats-session-test',version,json_set(payload,'$.experiment_id','ats-session-test','$.session',json('{"id":"s1","title":"ML Evaluation","group_id":"g1","group_title":"Screening"}')),source_id

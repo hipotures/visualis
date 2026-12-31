@@ -14,7 +14,8 @@ const pages = ['dashboard','sessions','experiments','sources'];
 let selectedSession='', catalogSnapshot=null;
 let maintenance=false, maintenanceStats=null, maintenanceBusy=false;
 const listPages={experiment:{page:1,size:20},session:{page:1,size:10}};
-const listSort={experiment:readTableSort('experiments',{key:'started',direction:'descending'}),session:readTableSort('sessions')};
+const activitySort={key:'latest',direction:'descending'};
+const listSort={experiment:readTableSort('experiments',activitySort),session:readTableSort('sessions')};
 try{maintenance=localStorage.getItem('visualis-maintenance')==='true';}catch{}
 const matrixSort=new Map();
 const mib=bytes=>Number.isFinite(bytes)?number.format(Math.round(bytes/1048576*100)/100)+' MiB':'—';
@@ -58,8 +59,8 @@ function report(error) {
   if (currentPage === 'dashboard') toast({title:error.message,timeout:6000});
   else message(error.message,true);
 }
-// Stable start order, independent of later samples or completion. New IDs alone
-// trigger auto-follow; an update to an already known experiment never does.
+// Only new IDs trigger auto-follow. An update can move an existing experiment
+// to the top of the selector without changing the open dashboard.
 function chooseExperiment(items, oldItems, previous, explicit, follow, initialized) {
   if (explicit && items.some(item => item.id === explicit)) return explicit;
   items=items.filter(item=>!item.archived);
@@ -685,6 +686,7 @@ function sessionSortValue(session,key){
   }
 }
 function experimentSortValue(e,key){
+  if(key==='latest'||key==='started')return e[key];
   const row=archiveRanks(e)[0],ref=e.rank_reference?.[0]?.catalog_zt;
   switch(key){
     case 'title':return e.title;
@@ -698,10 +700,13 @@ function experimentSortValue(e,key){
     default:return e[key];
   }
 }
+function sortExperiments(items,sort=activitySort){
+  return sortedRows(items,sort,experimentSortValue);
+}
 function activeListSort(kind){
   const sort=listSort[kind];
   if(!maintenance&&(sort.key==='bytes'||kind==='session'&&sort.key==='count'))
-    return kind==='session'?{key:null,direction:'ascending'}:{key:'started',direction:'descending'};
+    return kind==='session'?{key:null,direction:'ascending'}:activitySort;
   return sort;
 }
 function renderSessionList(sessions){
@@ -887,9 +892,9 @@ function archiveAction(id){return iconAction('Download this run only',()=>downlo
 function renderExperiments() {
   $('maintenance-bytes-heading').hidden=!maintenance;
   const query = $('experiment-search').value.trim().toLowerCase();
-  const items = sortedRows(experimentItems.filter(e => (e.parts||[e]).some(p=>
+  const items = sortExperiments(experimentItems.filter(e => (e.parts||[e]).some(p=>
     [p.title,tensorName(p),p.description,p.session?.title,p.session?.group_title,p.id].join(' ').toLowerCase().includes(query)
-  )),activeListSort('experiment'),experimentSortValue);
+  )),activeListSort('experiment'));
   $('experiment-count').textContent = number.format(items.length) + ' / ' + number.format(experimentItems.length);
   $('experiment-table-wrap').hidden = !items.length;
   $('experiment-empty').hidden = !!items.length;
@@ -1194,16 +1199,18 @@ async function refresh(force = false, selectionOnly = false) {
       sourceItems = s.sources;
       const firstLoad=!loaded;
       const heads=continuationViews(e.experiments);
+      // Keep session order independent of the dashboard and archive sort.
+      const recent=sortExperiments(heads);
       const changed = firstLoad || JSON.stringify(experimentItems) !== JSON.stringify(heads);
       if (previewArchivedId && !heads.some(x => x.id === previewArchivedId && x.archived)) previewArchivedId = '';
       const explicit = pendingSelection || previewArchivedId;
-      nextSelection = chooseExperiment(heads,experimentItems,nextSelection,explicit,!pinnedRun&&following()&&currentPage==='dashboard',loaded);
+      nextSelection = chooseExperiment(recent,experimentItems,nextSelection,explicit,!pinnedRun&&following()&&currentPage==='dashboard',loaded);
       experimentItems = heads;
       loaded = true;
       sources(sourceItems);
       updateOverview();
       if (changed) {
-        select.replaceChildren(...experimentItems.filter(x=>!x.archived).map(x => new Option('',x.id)));
+        select.replaceChildren(...recent.filter(x=>!x.archived).map(x => new Option('',x.id)));
         renderExperiments();
         if(currentPage==='sessions')renderSessions();
         if(firstLoad)requestAnimationFrame(fitVisiblePage);

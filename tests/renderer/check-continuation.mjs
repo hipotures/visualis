@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const renderer=readFileSync('web/renderer/renderer.js','utf8');
-const {archiveModel}=await import('data:text/javascript;base64,'+Buffer.from(renderer).toString('base64'));
+const {archiveModel,readTableSort,sortedRows}=await import('data:text/javascript;base64,'+Buffer.from(renderer).toString('base64'));
 const source=readFileSync('web/live/app.js','utf8');
-const ctx={Date,staleAfterMs:90000,URLSearchParams,TextEncoder,sizes:new WeakMap()};
+const ctx={Date,staleAfterMs:90000,URLSearchParams,TextEncoder,sizes:new WeakMap(),readTableSort,sortedRows,maintenance:false};
 for(const [start,end] of [
+  ['const activitySort=','try{maintenance='],
+  ['function experimentSortValue(','function renderSessionList('],
   ['function chooseExperiment(','function showObservation('],
   ['function sameArchive(','function preloadOther('],
   ['function measurementBytes(','async function refresh(']
@@ -39,6 +41,24 @@ assert.equal(ctx.runCountLabel(chain),'11 runs');
 assert.equal(ctx.runCountLabel(runs[0]),'');
 assert.equal(ctx.runCountLabel(ctx.throughRun(chain,'run-1')),'2 runs');
 assert.equal(chain.count,22);
+// A shorter job started and finished during the final run of an older chain.
+const short={id:'short',started:chain.latest-2000,latest:chain.latest-1000,status:'completed'};
+const pending={id:'pending',started:null,latest:null};
+const entries=[short,chain,pending];
+const archiveSort=ctx.activeListSort('experiment');
+const ids=items=>Array.from(items,e=>e.id);
+const recent=ctx.sortExperiments(entries);
+assert.deepEqual(ids(recent),[chain.id,'short','pending']);
+assert.deepEqual(ids(ctx.sortExperiments(entries,archiveSort)),ids(recent));
+assert.equal(ctx.chooseExperiment(recent,entries,'short','',true,true),'short');
+assert.equal(ctx.chooseExperiment(recent,[],'','',false,false),chain.id);
+assert.equal(chain.started,runs[0].started);
+assert.equal(chain.latest,runs.at(-1).latest);
+// Manually sorting the archive must not change the selector or session order.
+archiveSort.key='started';
+assert.deepEqual(ids(ctx.sortExperiments(entries,archiveSort)),['short',chain.id,'pending']);
+assert.deepEqual(ids(ctx.sortExperiments(entries)),ids(recent));
+assert.deepEqual(ids(entries),['short',chain.id,'pending']);
 assert.equal(ctx.groupSessions([chain])[0].items.length,1);
 assert.equal(ctx.throughRun(chain,'run-0'),runs[0]);
 // A resume starts at the preceding best, but the archive reports the full descent.
