@@ -106,6 +106,9 @@ function throughRun(head,id){
 function sessionRuns(session){
   return [...new Map(session.items.flatMap(e=>e.parts||[e]).map(e=>[e.id,e])).values()];
 }
+function runCountLabel(item){
+  return item.parts?.length>1?item.parts.length+' runs':'';
+}
 function observedMs(part){
   return Number.isFinite(part.latest)&&Number.isFinite(part.started)?Math.max(0,part.latest-part.started):0;
 }
@@ -331,7 +334,7 @@ function selectorStatus(experiment, now = Date.now()) {
 }
 function updateOption(option, experiment, now = Date.now()) {
   const {label,tone,symbol} = selectorStatus(experiment,now);
-  option.textContent = symbol+' '+shortTitle(experiment.title)+(experiment.parts?' · '+experiment.parts.length+' runs':'');
+  option.textContent = symbol+' '+[shortTitle(experiment.title),runCountLabel(experiment)].filter(Boolean).join(' · ');
   option.dataset.tone = tone;
   option.title = label+' · '+experiment.title;
   option.setAttribute('aria-label',label+' · '+experiment.title);
@@ -826,7 +829,9 @@ function renderSessions(){
             const delta=el('span',comparison.compact,'visualis-cell-delta');
             delta.dataset.tone=comparison.tone;
             delta.title=comparison.label;
-            meta.append(status,delta);
+            meta.append(status);
+            if(item.parts)meta.append(el('span',runCountLabel(item),'tm-meta'));
+            meta.append(delta);
             td.append(button,meta);
           }
           tr.append(td);
@@ -837,7 +842,9 @@ function renderSessions(){
     }
     for(const item of other){
       const line=el('div','','visualis-session-controls');
-      line.append(el('span',selectorStatus(item).symbol+' '+item.title),action('Open dashboard',()=>openExperiment(item.id)));section.append(line);
+      const label=el('span',selectorStatus(item).symbol+' '+item.title);
+      if(item.parts)label.append(el('span',' · '+runCountLabel(item),'tm-meta'));
+      line.append(label,action('Open dashboard',()=>openExperiment(item.id)));section.append(line);
     }
     root.append(section);
   }
@@ -887,7 +894,7 @@ function renderExperiments() {
     // Detailed descriptions remain on the dashboard and searchable in the archive.
     title.title=[e.title,e.description].filter(Boolean).join('\n');
     const count = el('td',number.format(e.count),'tm-num');
-    if(e.parts)count.append(el('div',number.format(e.parts.length)+' runs','tm-meta'));
+    if(e.parts)count.append(el('div',runCountLabel(e),'tm-meta'));
     const status = el('td','');
     const [label,tone] = statusInfo(e);
     const badge=el('span',e.archived?'Archived':label,'tm-badge tm-badge--'+(e.archived?'pending':tone));
