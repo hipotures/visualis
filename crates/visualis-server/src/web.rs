@@ -207,6 +207,34 @@ async fn experiments(State(a): State<App>) -> Api {
                  FROM snapshots s JOIN measurements m ON m.experiment_id=s.experiment_id AND m.id=s.id
                  WHERE s.experiment_id=d.experiment_id AND s.dataset IN ('rank-reference-v2','rank-reference')
                  ORDER BY (s.dataset='rank-reference-v2') DESC,s.observed_ms DESC,s.id DESC LIMIT 1) AS rank_reference,
+                -- Older rank dashboards only emitted append rows. Read the two
+                -- indexed endpoints, never scan a run or ship its history.
+                CASE WHEN instr(d.payload,'\"best\"') THEN (
+                  SELECT CASE w.value->>'$.datasets[0]'
+                    WHEN 'progress' THEN json_object(
+                      'shape',last.payload->>'$.datasets.progress[#-1].shape',
+                      'start_rank',first.payload->>'$.datasets.progress[0].best',
+                      'best_rank',last.payload->>'$.datasets.progress[#-1].best',
+                      'target',last.payload->>'$.datasets.progress[#-1].target')
+                    WHEN 'search' THEN json_object(
+                      'start_rank',first.payload->>'$.datasets.search[0].best',
+                      'best_rank',last.payload->>'$.datasets.search[#-1].best')
+                    END
+                  FROM json_each(d.payload,'$.widgets') w
+                  JOIN measurements first ON first.seq=(SELECT seq FROM measurements
+                    WHERE experiment_id=d.experiment_id ORDER BY observed_ms,id LIMIT 1)
+                  JOIN measurements last ON last.seq=(SELECT seq FROM measurements
+                    WHERE experiment_id=d.experiment_id ORDER BY observed_ms DESC,id DESC LIMIT 1)
+                  WHERE w.value->>'kind'='kpi' AND w.value->>'field'='best' AND w.value->>'reduce'='last'
+                    AND ((w.value->>'$.datasets[0]'='progress'
+                          AND json_type(last.payload,'$.datasets.progress[#-1].shape')='text'
+                          AND json_type(last.payload,'$.datasets.progress[#-1].lower')='integer'
+                          AND json_type(last.payload,'$.datasets.progress[#-1].target') IS NOT NULL)
+                      OR (w.value->>'$.datasets[0]'='search' AND w.value->>'title'='Verified upper bound'
+                          AND json_type(last.payload,'$.datasets.search[#-1].flips')='integer'
+                          AND json_type(last.payload,'$.datasets.search[#-1].walks')='integer'))
+                  LIMIT 1
+                ) END AS rank_progress,
                 (SELECT m.payload->'datasets'->'plan-progress'
                  FROM snapshots s JOIN measurements m ON m.experiment_id=s.experiment_id AND m.id=s.id
                  WHERE s.experiment_id=d.experiment_id AND s.dataset='plan-progress'
@@ -243,6 +271,7 @@ async fn experiments(State(a): State<App>) -> Api {
             "continuation":json_field("continuation")?,
             "trial_identity":json_field("trial_identity")?,
             "trial_summary":json_field("trial_summary")?,
+            "rank_progress":json_field("rank_progress")?,
             "rank_reference":json_field("rank_reference")?,
             "plan_progress":json_field("plan_progress")?,
             "budget_state":json_field("budget_state")?,

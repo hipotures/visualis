@@ -311,9 +311,12 @@ function statusInfo(experiment, now = Date.now()) {
 function tensorName(item) {
   const values=[...new Set((Array.isArray(item.trial_identity)?item.trial_identity:[]).map(r=>r.tensor).filter(s=>typeof s==='string'&&s.trim()))];
   if(values.length)return values.join(', ');
+  const progress=item.rank_progress;
+  if(typeof progress?.shape==='string'&&/^\d+×\d+×\d+$/.test(progress.shape))return progress.shape;
   // Older named benchmark definitions encode the format in the case ID.
   // Never infer a tensor from rank alone or from a generic custom case.
   if(typeof item.title!=='string')return '';
+  if(progress&&!('shape' in progress))return item.title.match(/^MM \d+×\d+×\d+(?= · |$)/)?.[0]||'';
   const known=item.title.match(/^ATS ([a-z]{2}\d+)(?:[- ]|$)/);
   return known?.[1]||'';
 }
@@ -353,6 +356,17 @@ function groupSessions(items) {
 function rankRows(item) {
   if(!Array.isArray(item.trial_summary))return [];
   return item.trial_summary.filter(r=>typeof r.policy==='string'&&Number.isSafeInteger(r.start_rank)&&Number.isSafeInteger(r.best_rank)&&Number.isSafeInteger(r.target)&&r.best_rank>0&&r.best_rank<=r.start_rank);
+}
+// An append-only upper bound may have no decision target. Keep this archive
+// fallback separate from trial summaries used for budgets and catalog records.
+function archiveRanks(item){
+  if(item.trial_summary?.length||item.trial_identity?.length)return rankRows(item);
+  const last=item.rank_progress,first=item.parts?.[0]??item;
+  if(!last||!tensorName(item)||tensorName(first)!==tensorName(item))return [];
+  const start=first.rank_progress?.start_rank,best=last.best_rank;
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(best)||best<1||best>start)return [];
+  const target=Number.isSafeInteger(last.target)&&last.target>=0?last.target:null;
+  return [{start_rank:start,best_rank:best,target}];
 }
 // A reduction from the input is not a catalog record. Compare only with
 // the historical, pinned ZT reference, never a later refreshed catalog.
@@ -671,7 +685,7 @@ function sessionSortValue(session,key){
   }
 }
 function experimentSortValue(e,key){
-  const row=rankRows(e)[0],ref=e.rank_reference?.[0]?.catalog_zt;
+  const row=archiveRanks(e)[0],ref=e.rank_reference?.[0]?.catalog_zt;
   switch(key){
     case 'title':return e.title;
     case 'session':return e.session?.title;
@@ -916,16 +930,16 @@ function renderExperiments() {
     const result=el('td','','tm-num visualis-archive-metric');
     const target=el('td','','tm-num visualis-archive-metric');
     const delta=el('td','','tm-num visualis-archive-metric');
-    const ranks=rankRows(e);
+    const ranks=archiveRanks(e);
     for(const r of ranks){
       const algorithm=algorithmName(r.policy,e.trial_identity?.[0]);
       const comparison=referenceDelta(r,e.rank_reference?.[0]);
       const line=el('span',(ranks.length>1?algorithm+': ':'')+r.start_rank+' → '+r.best_rank,'visualis-archive-rank');
-      const goal=el('span',String(r.target));
+      const goal=el('span',r.target==null?'—':String(r.target));
       const change=el('span',comparison.text);
       line.dataset.tone=change.dataset.tone=comparison.tone;
-      line.title=algorithm+' · verified result';
-      goal.title=algorithm+' · target';
+      line.title=algorithm?algorithm+' · verified result':'Verified upper bound';
+      goal.title=r.target==null?'No target reported':algorithm?algorithm+' · target':'Reported target';
       change.title=algorithm+' · '+comparison.label;
       result.append(line);target.append(goal);delta.append(change);
     }

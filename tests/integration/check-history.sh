@@ -151,5 +151,22 @@ api experiments | jq -e '([.experiments[].id]|sort)==["fmm-kw5-v2-test","new-run
 api sources | jq -e '.sources|length==1'
 api maintenance/vacuum --json '{}' | jq -e '.before_bytes>.after_bytes and .after_bytes>0 and .checkpoint_complete'
 api archives/new-run | jq -e '.measurements|length==1'
+# Append-only rank dashboards have no trial snapshots. Insert the endpoints
+# out of arrival order and include an unrelated generic "best" KPI.
+sqlite3 -bail "$db" <<'SQL'
+INSERT INTO definitions VALUES
+  ('rank',1,'{"widgets":[{"kind":"kpi","field":"best","reduce":"last","datasets":["progress"]}]}','private'),
+  ('walk',1,'{"widgets":[{"kind":"kpi","field":"best","reduce":"last","datasets":["search"],"title":"Verified upper bound"}]}','private'),
+  ('other',1,'{"widgets":[{"kind":"kpi","field":"best","reduce":"last","datasets":["search"],"title":"Best score"}]}','private');
+INSERT INTO measurements(experiment_id,id,version,observed_ms,payload,source_id) VALUES
+  ('rank','b',1,20,'{"datasets":{"progress":[{"shape":"12×9×12","lower":12,"best":29,"target":28}]}}','private'),
+  ('rank','a',1,10,'{"datasets":{"progress":[{"shape":"12×9×12","lower":12,"best":36,"target":null}]}}','private'),
+  ('walk','b',1,20,'{"datasets":{"search":[{"walks":8,"flips":100,"best":30}]}}','private'),
+  ('walk','a',1,10,'{"datasets":{"search":[{"walks":0,"flips":0,"best":36}]}}','private'),
+  ('other','a',1,10,'{"datasets":{"search":[{"walks":2,"flips":3,"best":5}]}}','private');
+SQL
+api experiments | jq -e '.experiments | INDEX(.id) |
+  .rank.rank_progress == {shape:"12×9×12",start_rank:36,best_rank:29,target:28} and
+  .walk.rank_progress == {start_rank:36,best_rank:30} and .other.rank_progress == null'
 [[ $(sqlite3 -bail "$db" "PRAGMA integrity_check") == ok ]]
 echo 'PASS migration, late snapshots, bounded windows, streaming export, session summaries, start ordering and private source edits'

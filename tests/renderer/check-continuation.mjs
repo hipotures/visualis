@@ -41,6 +41,21 @@ assert.equal(ctx.runCountLabel(ctx.throughRun(chain,'run-1')),'2 runs');
 assert.equal(chain.count,22);
 assert.equal(ctx.groupSessions([chain])[0].items.length,1);
 assert.equal(ctx.throughRun(chain,'run-0'),runs[0]);
+// A resume starts at the preceding best, but the archive reports the full descent.
+const search=runs.slice(0,2).map((run,i)=>({...run,title:'MM 4×3×3 · '+i,
+  rank_progress:{start_rank:i?30:36,best_rank:i?29:30}}));
+const resumed=ctx.combinedRun(search);
+assert.equal(ctx.tensorName(resumed),'MM 4×3×3');
+assert.equal(ctx.archiveRanks(resumed)[0].start_rank,36);
+assert.equal(ctx.archiveRanks(resumed)[0].best_rank,29);
+assert.equal(ctx.archiveRanks(resumed)[0].target,null);
+assert.equal(ctx.archiveRanks(ctx.throughRun(resumed,'run-0'))[0].best_rank,30);
+assert.equal(ctx.archiveRanks({...resumed,title:'Unrelated search'}).length,0);
+const solver={rank_progress:{shape:'12×9×12',start_rank:36,best_rank:29,target:28}};
+assert.equal(ctx.tensorName(solver),'12×9×12');
+assert.equal(ctx.archiveRanks(solver)[0].target,28);
+assert.equal(ctx.archiveRanks({...solver,trial_summary:[{policy:'static',start_rank:37,best_rank:31,target:30}]})[0].best_rank,31);
+assert.equal(ctx.archiveRanks({rank_progress:{...solver.rank_progress,best_rank:37}}).length,0);
 assert.equal(ctx.throughRun(chain,'run-1').count,4);
 assert.equal(ctx.throughRun(chain,'missing'),undefined);
 assert.equal(ctx.runProgress(chain).budget,1320);
