@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const renderer=readFileSync('web/renderer/renderer.js','utf8');
-const {archiveModel,readTableSort,sortedRows}=await import('data:text/javascript;base64,'+Buffer.from(renderer).toString('base64'));
+const {archiveModel,readTableSort,sortedRows,chartPresentation,elapsedAxes,elapsedBounds}=await import(
+  'data:text/javascript;base64,'+Buffer.from(renderer+'\nexport {elapsedAxes,elapsedBounds};').toString('base64'));
 const source=readFileSync('web/live/app.js','utf8');
 const ctx={Date,staleAfterMs:90000,URLSearchParams,TextEncoder,sizes:new WeakMap(),readTableSort,sortedRows,maintenance:false};
 for(const [start,end] of [
   ['const activitySort=','try{maintenance='],
   ['function experimentSortValue(','function renderSessionList('],
   ['function chooseExperiment(','function showObservation('],
+  ['function renderLive(','function showPage('],
   ['function sameArchive(','function preloadOther('],
   ['function measurementBytes(','async function refresh(']
 ])runInNewContext(source.slice(source.indexOf(start),source.indexOf(end)),ctx);
@@ -128,3 +130,56 @@ assert.equal(requests.length,before+1);
 assert.match(requests.at(-1),/run-10\?.*after_seq=2/);
 assert.equal(archiveModel(next.archive).rows.get('path')[21].wall,1201);
 console.log('PASS: 10 continuations, 1 dashboard, pinned layouts, additive budgets, forks, delta refresh');
+
+// Three short segments and one long segment separated by hours of inactivity.
+// The last 15 minutes cover [660,1560] in active seconds, regardless of UTC gaps.
+const four=runs.slice(0,4).map((r,i)=>i===3?{...r,latest:r.started+1200000}:r);
+const segments=archives.slice(0,4).map(archive=>({archive:structuredClone(archive)}));
+const final=segments.at(-1).archive.measurements.at(-1);
+final.observed_at=new Date(four.at(-1).latest).toISOString();
+final.datasets.path[0].wall=1200;
+const stitched=ctx.stitchArchive(four,segments);
+const calls={xAxis:{type:'value',min:0},yAxis:{type:'category'},series:[{type:'scatter'}]};
+const bounds={xAxis:{type:'value'},yAxis:{type:'value',min:0},series:[{type:'line'}]};
+ctx.dashboard={};
+function view(option,span,archive=stitched,parts=four){
+  let options;
+  ctx.renderArchive=(_,source,settings)=>{options=settings;};
+  ctx.renderLive({archive,span,since:ctx.historySince(parts,span),latest:parts.at(-1).latest});
+  assert.ok(options.sharedTime);
+  const data=archiveModel(archive,options);
+  const dim=data.datasets.get('path').dimensions[0];
+  const clockAxes=elapsedAxes(option,[{channels:{x:[dim]}}],data.definition);
+  const timeline={elapsed:elapsedBounds(data,options.elapsedWindowS),clockAxes};
+  return chartPresentation(1000,360,option,0,{},timeline).xAxis[0];
+}
+for(const option of [calls,bounds]){
+  for(const [span,start] of [[15,660],[0,0],[60,0],[15,660]]){
+    const axis=view(option,span);
+    assert.deepEqual([axis.min,axis.max],[start,1560]);
+  }
+}
+// A window crossing the break between two segments must exclude the pause.
+assert.deepEqual(elapsedBounds(archiveModel(stitched,{sinceMs:ctx.historySince(four,22)}),1320),
+  {startValue:240,endValue:1560});
+assert.equal(calls.xAxis.min,0);
+assert.equal(bounds.xAxis.max,undefined);
+assert.equal(view(bounds,15,segments[0].archive,[four[0]]).max,120);
+final.datasets.path[0].wall+=0.005;
+const fractional=view(bounds,15,ctx.stitchArchive(four,segments));
+assert.equal(fractional.max,1560.005);
+assert.equal(fractional.axisLabel.formatter(fractional.max),'1560');
+assert.equal(fractional.axisLabel.formatter(fractional.min),'660');
+
+const clock={id:'active',unit:'s',type:'number'};
+const latency={...clock,id:'latency'};
+const custom={continuation:{elapsed:['active']}};
+const x=dim=>({channels:{x:[dim]}});
+assert.deepEqual(elapsedAxes(bounds,[x(clock)],custom),[true]);
+assert.deepEqual(elapsedAxes(bounds,[x(latency)],custom),[false]);
+assert.deepEqual(elapsedAxes({...bounds,series:[{},{}]},[x(clock),x(latency)],custom),[false]);
+assert.deepEqual(elapsedAxes(bounds,[x({...clock,id:'elapsed_s'})],{}),[true]);
+assert.deepEqual(elapsedAxes(bounds,[x({...clock,id:'wall',unit:'ms'})],{}),[false]);
+assert.deepEqual(elapsedAxes({xAxis:{type:'category'},series:[{}]},[x(clock)],custom),[false]);
+assert.deepEqual(elapsedAxes({xAxis:{type:'log'},series:[{}]},[x(clock)],custom),[false]);
+console.log('PASS: elapsed axes follow the selected active window and preserve other numeric domains');

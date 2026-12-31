@@ -550,7 +550,9 @@ function showObservation(experiment, loading = false) {
   detail.hidden = !experiment || (!desc && shortTitle(fullTitle) === fullTitle);
 }
 function renderLive(archive) {
-  renderArchive(dashboard,archive.archive,{sinceMs:archive.since,latestMs:archive.latest,sharedTime:true,showOverview:false});
+  // UTC can include pauses between runs. Keep the requested active duration separate.
+  renderArchive(dashboard,archive.archive,{sinceMs:archive.since,latestMs:archive.latest,
+    elapsedWindowS:archive.span*60,sharedTime:true,showOverview:false});
 }
 function showPage() {
   const [page,run] = location.hash.slice(1).split('/');

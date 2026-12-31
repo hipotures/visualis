@@ -349,6 +349,38 @@ export function tick(value, precision=6) {
   return String(Number(value.toPrecision(precision)));
 }
 
+// A duration such as latency can also be measured in seconds. Only the
+// declared run clocks (or the CLI defaults for a single run) track progress.
+function isClock(definition,dim) {
+  const fields=definition.continuation?definition.continuation.elapsed:['wall','elapsed_s'];
+  return dim.unit==='s'&&['number','integer'].includes(dim.type)&&fields?.includes(dim.id);
+}
+
+function elapsedBounds(model,seconds) {
+  if(!Number.isFinite(seconds)||seconds<0)return null;
+  // Use one end point even for sparse event plots. Stitched clocks already
+  // include completed segments and exclude the pauses between them.
+  let end=0;
+  for(const dataset of model.datasets.values()){
+    for(const dim of dataset.dimensions){
+      if(!isClock(model.definition,dim))continue;
+      for(const row of model.rows.get(dataset.id)){
+        const value=row[dim.id];
+        if(Number.isFinite(value))end=Math.max(end,value);
+      }
+    }
+  }
+  return end>0?{startValue:seconds?Math.max(0,end-seconds):0,endValue:end}:null;
+}
+
+function elapsedAxes(option,bindings,definition) {
+  return list(option.xAxis).map((axis,index)=>{
+    if((axis.type??'value')!=='value')return false;
+    const series=bindings.filter((_,i)=>(option.series[i].xAxisIndex??0)===index);
+    return series.length>0&&series.every(({channels:{x}})=>x?.length===1&&isClock(definition,x[0]));
+  });
+}
+
 export function chartPresentation(width,height,option,timeSpan=0,magnitudes={},timeline,zone='UTC',categoryView) {
   const narrow=width<480, gap=narrow?8:16;
   const xAxes=list(option.xAxis), yAxes=list(option.yAxis);
@@ -368,10 +400,15 @@ export function chartPresentation(width,height,option,timeSpan=0,magnitudes={},t
     const axisLabel={...axis.axisLabel,fontSize:11,hideOverlap:true,margin:6};
     const magnitude=magnitudes[horizontal?'x':'y']?.[index]||0;
     const valueAxis=!axis.type||axis.type==='value';
-    const minStep=valueAxis&&magnitude&&!axis.interval&&axis.min==null&&axis.max==null
+    const clock=horizontal&&timeline?.clockAxes?.[index]&&timeline.elapsed;
+    const minStep=valueAxis&&!clock&&magnitude&&!axis.interval&&axis.min==null&&axis.max==null
       ?10**(Math.floor(Math.log10(magnitude))-5):0;
     if(time)Object.assign(axisLabel,{formatter:value=>date.format(value),showMinLabel:false,showMaxLabel:false});
-    else if(category)Object.assign(axisLabel,{
+    else if(clock){
+      // Round labels only. The last observation can be a fractional second.
+      const digits=Math.max(0,Math.min(12,2-Math.floor(Math.log10(clock.endValue-clock.startValue))));
+      Object.assign(axisLabel,{showMinLabel:true,showMaxLabel:true,formatter:v=>String(Number(v.toFixed(digits)))});
+    }else if(category)Object.assign(axisLabel,{
       interval:axisLabel.interval??(categoryView&&!horizontal?0:'auto'),
       width:horizontal?width/3:width*(categoryView&&narrow?0.53:0.36),overflow:'truncate'
     });
@@ -380,6 +417,7 @@ export function chartPresentation(width,height,option,timeSpan=0,magnitudes={},t
       ...axis, axisLabel,
       ...(timeline?.bounds&&horizontal&&time&&axis.min==null&&axis.max==null
         ?{min:timeline.bounds.startValue,max:timeline.bounds.endValue}:{}),
+      ...(clock?{min:clock.startValue,max:clock.endValue}:{}),
       ...(minStep?{minInterval:Math.max(axis.minInterval||0,minStep)}:{}),
       ...(category?{}:{splitNumber:axis.splitNumber??Math.max(2,Math.min(time?8:6,count))}),
       nameLocation:axis.nameLocation??(horizontal?'middle':categoryView&&axis.inverse?'start':'end'),
@@ -532,6 +570,8 @@ function chartWidget(host,widget,model,theme,timeline) {
   const points=datasets.reduce((total,d)=>total+model.rows.get(d.id).length,0);
   const chart=echarts.init(host,null,{renderer:points>3000?'canvas':'svg'});
   const linked=timeline&&list(option.xAxis).some(a=>a.type==='time');
+  const clockAxes=timeline?elapsedAxes(option,bindings,model.definition):[];
+  const hasClock=clockAxes.includes(true);
   const noData=el('span','visualis-chart-empty tm-meta','No data in this window');
   noData.hidden=true;
   if(linked)host.append(noData);
@@ -555,12 +595,14 @@ function chartWidget(host,widget,model,theme,timeline) {
   let magnitudes={};
   let lastRows=[];
   let lastBounds;
+  let lastElapsed;
   let lastZone;
   let orderedCategories=[];
   const categoryZoom=()=>horizontalBars?chart.getOption()?.dataZoom?.[0]:undefined;
   const presentation=()=>{
     const categoryView=horizontalBars?{count:orderedCategories.length,start:categoryZoom()?.startValue??0}:undefined;
-    const result=chartPresentation(width,height,option,span,magnitudes,linked?timeline:undefined,timeZone(),categoryView);
+    const window=hasClock?{clockAxes,elapsed:timeline.elapsed,bounds:timeline.bounds}:linked?timeline:undefined;
+    const result=chartPresentation(width,height,option,span,magnitudes,window,timeZone(),categoryView);
     for(const zoom of result.dataZoom||[])if(zoom.type==='slider')Object.assign(zoom,{
       borderColor:theme.css('chart-grid'),backgroundColor:theme.css('surface-alt'),
       fillerColor:theme.colors[0]+'33',handleStyle:{color:theme.css('ink'),borderColor:theme.css('ink')}
@@ -570,11 +612,14 @@ function chartWidget(host,widget,model,theme,timeline) {
   const update=(next,window)=>{
     const rows=datasets.map(d=>next.rows.get(d.id));
     const bounds=linked?timeline.bounds:null;
-    const boundsChanged=bounds?.startValue!==lastBounds?.startValue||bounds?.endValue!==lastBounds?.endValue;
+    const elapsed=hasClock?timeline.elapsed:null;
+    const boundsChanged=bounds?.startValue!==lastBounds?.startValue||bounds?.endValue!==lastBounds?.endValue||
+      elapsed?.startValue!==lastElapsed?.startValue||elapsed?.endValue!==lastElapsed?.endValue;
     const zone=timeZone();
     const zoneChanged=lastZone!==zone;
     lastZone=zone;
     lastBounds=bounds;
+    lastElapsed=elapsed;
     const sameRows=lastRows.length&&rows.every((r,i)=>r.length===lastRows[i].length&&r.every((row,j)=>row===lastRows[i][j]));
     noData.hidden=!window?.empty;
     if(sameRows){
@@ -921,6 +966,7 @@ export function renderArchive(root,archive,options={}) {
       const last=options.latestMs??Date.parse(model.measurements.at(-1)?.observed_at);
       session.timeline.bounds=Number.isFinite(options.sinceMs)&&last>options.sinceMs
         ?{startValue:options.sinceMs,endValue:last}:null;
+      session.timeline.elapsed=elapsedBounds(model,options.elapsedWindowS);
     }
     for(const view of session.views)view.update(model);
   }catch(error){clearArchive(root);throw error;}

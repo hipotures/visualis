@@ -12,6 +12,14 @@ before rendering. The renderer reuses charts for the same definition and
 theme. Switching experiment, definition or theme rebuilds the view. Use
 `clearArchive(root)` on sign-out or removal to dispose observers and charts.
 
+The live adapter passes `elapsedWindowS` with `sharedTime` for numeric
+experiment clocks. A window of 900 seconds on a 1,560-second history shows
+660–1,560 s. Zero selects the entire history. These axes share the latest
+clock reading across datasets. Pauses between runs do not consume the window.
+The renderer recognizes numeric seconds named `wall` or `elapsed_s` for a
+single run and uses `continuation.elapsed` for linked runs. All series on
+the axis must use such a clock. UTC axes keep their timestamp bounds.
+
 The renderer applies chart colors and typography from the installed CSS
 tokens, uses SVG and confines rich-text tooltips. Focus a chart and use
 arrow keys or Home and End to inspect its first series. Expand opens a larger
