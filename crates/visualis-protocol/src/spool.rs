@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn json_paths(dir: &Path) -> Result<Vec<PathBuf>> {
+pub(super) fn json_paths(dir: &Path) -> Result<Vec<PathBuf>> {
     match fs::symlink_metadata(dir) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         result => ensure!(
@@ -34,7 +34,7 @@ fn json_paths(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-fn read_document(path: &Path) -> Result<Value> {
+pub(super) fn read_document(path: &Path) -> Result<Value> {
     let metadata = fs::symlink_metadata(path)?;
     ensure!(
         metadata.is_file() && metadata.len() <= MAX_FILE_BYTES as u64,

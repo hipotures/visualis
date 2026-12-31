@@ -55,7 +55,8 @@ additional cross-reference and semantic constraints.
 * Optional `run` metadata declares execution expectations for any producer,
   without requiring campaign-specific snapshot datasets:
   `{"budget_s":7200,"cadence_s":5}`.
-  At least one field must be present. Both are finite positive JSON numbers:
+  At least one field must be present. Optional `work_id` is a stable identifier
+  for the problem and objective. Both timing fields are finite positive JSON numbers.
   `budget_s` (at most 315,360,000 s) is the planned wall-time budget displayed
   alongside elapsed time with a progress bar, and `cadence_s` (at most 86,400 s)
   is the expected measurement interval used for live freshness indicators
@@ -196,6 +197,73 @@ transport. Invalid data is retained at the source, surfaced as an error.
 Disconnecting a source stops polling but preserves its archive and definitions.
 Source URL, credentials and polling state are private runtime configuration.
 An offline source is not proof of experiment completion.
+
+## Continuing a dashboard
+
+Each run keeps a unique experiment ID and its own raw archive. A continuation
+adds a top-level definition field such as
+`"continuation":{"from":"previous-id","elapsed":["wall"]}`. The server validates
+the entire ancestry before accepting a link. The browser lists just the latest
+run of a linear history in its session, experiment list and dashboard selector.
+An explicit fork has its own entry. Names are display labels.
+
+The CLI prints a fresh ID and publishes definition version 1. The producer
+writes its own measurements under that ID. A template is a definition JSON
+file. Its experiment ID, version and any previous link are replaced.
+
+```sh
+x=$(visualis start definition.json --budget-s 120 --work-id problem-A)
+# Run the producer under "$x" and publish its terminal measurement.
+y=$(visualis start definition.json --budget-s 120 --work-id problem-A --resume "$x")
+# Once Y finishes, select the last matching local run automatically.
+z=$(visualis start definition.json --budget-s 120 --work-id problem-A --resume)
+```
+
+For a producer that already assigned Y, use `visualis link Y --resume X`.
+This publishes a new immutable definition version in Y, leaving the original
+samples and definitions in place. Coordinate subsequent definition changes
+with the producer. Keep the link unchanged in every later version.
+
+* **Session lock.** The entire `session` object must exist and match exactly
+  across the history, including group, titles and planned trial count.
+  `start --resume X` inherits X's session if the template omits it.
+  A conflicting session, including on an existing Y, is rejected.
+* **Identity.** Choose a stable `run.work_id` that identifies the input and
+  objective. Bare `--resume` requires this key and a session, and uses the
+  newest earlier matching local definition by first-version file modification
+  time. A tie requires an explicit ID. Use explicit IDs after copying a spool
+  or when selecting a branch. Explicit IDs also work for legacy runs when
+  both sides lack a work key. Ancestor definitions must be present locally.
+* **Timing.** The predecessor needs a terminal measurement (`completed`,
+  `interrupted` or `failed`). The server rejects cycles, overlapping runs and
+  new definitions for a predecessor that already has a successor. During
+  catch-up a child may need a later collection cycle, after its predecessor
+  has arrived. Delayed pages inside a sealed interval remain valid. Delete
+  descendants first when removing an individual archive.
+* **Progress.** Declare only the new segment's budget. Two budgets of 120 s
+  give a 240 s view. After 120 s of X and 30 s of Y the meter reads 150/240 s.
+  Pauses between runs do not consume progress. Missing budgets leave the
+  cumulative denominator unknown. The session counts the chain once.
+* **Charts.** Declare run-local clocks with `--elapsed FIELD` (repeatable),
+  type `number` or `integer`, unit `s`. By default the CLI recognizes `wall`
+  and `elapsed_s` in seconds and inherits prior clock names when present.
+  Clocks must measure the same duration. Include a final clock reading in
+  the last sample. The live view offsets them by each preceding run's largest
+  clock reading, falling back to its observation span. UTC timestamps retain
+  real dates. Producers publish cumulative work counters and best-so-far
+  values themselves. Visualis leaves rates and other values unchanged.
+* **Layout and links.** `#dashboard/X` shows X alone, `#dashboard/Y` shows X
+  through Y with Y's layout. History changes the cutoff. The permalink pins
+  it even while new runs arrive. Widget layout may change. Reused dataset
+  IDs require identical declarations across all versions of all ancestors.
+  Use a fresh ID when semantics change. Single-run downloads remain raw.
+  The combined live window retains the usual 10,000 measurement and 16 MiB
+  limits. Use a smaller range for larger histories.
+
+The producer is responsible for loading and validating its checkpoint before
+declaring a continuation. Visualis connects observations and cannot restore
+solver state or establish checkpoint equivalence. Upgrade the central server
+and local tools before using these fields.
 
 ## Static archives and browser contract
 

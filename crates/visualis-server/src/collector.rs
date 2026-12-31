@@ -1,6 +1,8 @@
 //! Poll sources independently. A page is atomic for storage errors, while
 //! malformed or conflicting items never acquire permission to ACK.
 use crate::App;
+mod continuation;
+pub(crate) use continuation::has_successor;
 use anyhow::{Context, Result, ensure};
 use visualis_protocol::{
     MAX_BATCH_BYTES, MAX_FILE_BYTES, compatible, id, parse_json, time_ms, validate_definition,
@@ -119,6 +121,7 @@ async fn import_definition(a: &App, s: &Source, exp: &str, ver: u64) -> Result<(
             compatible(&old, &v)?;
         }
     }
+    continuation::check_link(&mut tx, &v).await?;
     sqlx::query("INSERT INTO definitions(experiment_id,version,payload,source_id) VALUES(?,?,?,?) ON CONFLICT(experiment_id,version) DO NOTHING")
         .bind(exp).bind(ver as i64).bind(serde_json::to_string(&v)?).bind(&s.id).execute(&mut *tx).await?;
     tx.commit().await?;
@@ -190,7 +193,12 @@ async fn save_batch(
         .bind(exp).fetch_one(&mut *tx).await? != 0 {
         return Ok((ack, inventory_ack));
     }
+    let bounds = continuation::time_bounds(&mut tx, exp).await?;
     for (mid, ver, observed, payload, v) in valid {
+        if !bounds.contains(observed, mid) {
+            eprintln!("source {} retained {exp}/{mid}: outside continuation interval", s.id);
+            continue;
+        }
         let inventory = v["resources"].get("inventory");
         let mut stored_inventory = inventory.is_some();
         let inserted=sqlx::query("INSERT INTO measurements(experiment_id,id,version,observed_ms,payload,source_id) VALUES(?,?,?,?,?,?) ON CONFLICT(experiment_id,id) DO NOTHING")

@@ -78,6 +78,8 @@ async fn open_db(dir: &std::path::Path) -> Result<SqlitePool> {
         .await?;
     sqlx::query("CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL UNIQUE, token TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, last_success TEXT, last_error TEXT)").execute(&db).await?;
     sqlx::query("CREATE TABLE IF NOT EXISTS definitions (experiment_id TEXT NOT NULL, version INTEGER NOT NULL, payload TEXT NOT NULL, source_id TEXT NOT NULL, PRIMARY KEY(experiment_id,version))").execute(&db).await?;
+    sqlx::query("CREATE INDEX IF NOT EXISTS continuation_parent ON definitions(json_extract(payload,'$.continuation.from'))")
+        .execute(&db).await?;
     sqlx::query("CREATE TABLE IF NOT EXISTS measurements (experiment_id TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, observed_ms INTEGER NOT NULL, payload TEXT NOT NULL, source_id TEXT NOT NULL, PRIMARY KEY(experiment_id,id))").execute(&db).await?;
     let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
     match sqlx::query_scalar::<_, i64>("PRAGMA user_version")

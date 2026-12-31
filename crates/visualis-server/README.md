@@ -39,8 +39,12 @@ while the source editor is open. Pages loaded before this mechanism was
 introduced need one initial navigation to receive it.
 
 Sessions are optional producer-supplied, immutable metadata. The Sessions
-page groups received experiments; Experiments retains every old and new
-dashboard, leaving session blank when absent. ATS rank snapshots appear
+page groups received experiments. A [continuation](../../protocol/README.md#continuing-a-dashboard)
+uses the same session and keeps a separate raw archive. Both lists show one
+entry per branch tip. Use History to select an earlier dashboard and Permalink
+to pin the selected endpoint. The experiments API still returns every run,
+including each validated link. Unassigned experiments have a blank session.
+ATS rank snapshots appear
 in the archive and in an algorithm-by-tensor comparison for each group.
 The comparison lists separate observed trials rather than hiding repeats
 or combining unlike starts. ATS plan-progress snapshots supply a frozen total

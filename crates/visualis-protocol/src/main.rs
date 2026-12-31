@@ -1,5 +1,6 @@
 //! Offline semantic validation for producers and static archive maintainers.
 mod spool;
+mod launch;
 use anyhow::{Context, Result, ensure};
 use visualis_protocol::{
     MAX_FILE_BYTES, parse_json, validate_archive, validate_definition, validate_measurement,
@@ -64,6 +65,9 @@ fn check_layout(path: &Path, document: &Value, definition: bool, strict: bool) -
 
 fn main() -> Result<()> {
     let mut args = env::args_os().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "--publish-definition") {
+        return launch::publish(args);
+    }
     if args.peek().is_some_and(|arg| arg == "--spool-status") {
         args.next();
         return spool::status(args);

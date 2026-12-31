@@ -6,6 +6,7 @@ const form = $('source-form'), select = $('experiments'), dashboard = $('dashboa
 const sizes = new WeakMap();
 const archiveCache = new Map();
 let prefetch;
+let pinnedRun = '', selectedView, followPreference = true;
 let view, refreshRequest, currentPage, experimentItems = [], sourceItems = [], selectedId = '', pendingSelection = '', previewArchivedId = '', sourceSignature = '', loaded = false;
 const number = new Intl.NumberFormat();
 const statuses = {running:'Running',completed:'Completed',failed:'Failed',interrupted:'Interrupted'};
@@ -31,9 +32,10 @@ const staleAfterMs = 90000;
 const followKey = 'visualis-follow-new-experiments', rangeKey='visualis-dashboard-range';
 function following(){return $('follow-new').getAttribute('aria-pressed')==='true';}
 function setFollowing(on){
+  followPreference=on;
   const button=$('follow-new');
-  button.setAttribute('aria-pressed',String(on));
-  button.title=on?'Follow new experiments: on':'Follow new experiments: off';
+  button.setAttribute('aria-pressed',String(!pinnedRun&&on));
+  button.title=pinnedRun?'Viewing a permanent link. Follow new experiments':on?'Follow new experiments: on':'Follow new experiments: off';
 }
 try {
   setFollowing(localStorage.getItem(followKey)!=='false');
@@ -68,7 +70,96 @@ function chooseExperiment(items, oldItems, previous, explicit, follow, initializ
     if (next) return next.id;
   }
   if (has(previous)) return previous;
+  const successor=items.find(item=>item.parts?.some(p=>p.id===previous));
+  if(successor)return successor.id;
   return (items.find(item => item.status === 'running') || items[0])?.id || '';
+}
+// Collapse a linear history to its tip. Forks keep one entry per distinct tip.
+// The server enforces the full session, work and schema invariants on import.
+function continuationViews(items) {
+  const byId=new Map(items.map(item=>[item.id,item]));
+  const parents=new Set(items.map(item=>item.continuation?.from));
+  return items.filter(item=>!parents.has(item.id)).map(item=>{
+    const parts=[item], seen=new Set([item.id]);
+    while(item.continuation){
+      const prev=byId.get(item.continuation.from);
+      if(!prev||seen.has(prev.id)||!prev.session||prev.session.id!==item.session?.id||
+         prev.session.group_id!==item.session.group_id||prev.run?.work_id!==item.run?.work_id)
+        throw Error('Invalid continuation for '+item.id);
+      seen.add(prev.id);
+      parts.push(prev);
+      item=prev;
+    }
+    return combinedRun(parts.reverse());
+  });
+}
+function combinedRun(parts){
+  if(parts.length===1)return parts[0];
+  return {...parts.at(-1),parts,started:parts[0].started,
+    count:parts.reduce((sum,p)=>sum+p.count,0)};
+}
+function throughRun(head,id){
+  if(!id||head?.id===id)return head;
+  const index=head?.parts?.findIndex(p=>p.id===id)??-1;
+  return index<0?undefined:combinedRun(head.parts.slice(0,index+1));
+}
+function sessionRuns(session){
+  return [...new Map(session.items.flatMap(e=>e.parts||[e]).map(e=>[e.id,e])).values()];
+}
+function observedMs(part){
+  return Number.isFinite(part.latest)&&Number.isFinite(part.started)?Math.max(0,part.latest-part.started):0;
+}
+// Convert a window of active time to the original UTC boundary.
+function historySince(parts,span){
+  if(!span)return null;
+  let left=span*60000;
+  for(let i=parts.length-1;i>=0;i--){
+    const part=parts[i], duration=observedMs(part);
+    if(duration>=left)return part.latest-left;
+    left-=duration;
+  }
+  return parts[0].started;
+}
+// The selected run supplies the layout. Never rewrite producer archives or UTC.
+function stitchArchive(parts,windows){
+  const last=windows.at(-1).archive, def=last.definitions.at(-1);
+  const fields=new Set(def.continuation.elapsed||[]);
+  const visible=new Set(def.datasets.map(d=>d.id));
+  let offset=0;
+  const measurements=[];
+  for(let i=0;i<parts.length;i++){
+    const part=parts[i], source=windows[i].archive;
+    if(source.experiment_id!==part.id)throw Error('Continuation archive mismatch');
+    let finalClock;
+    for(const m of source.measurements){
+      const datasets=Object.create(null);
+      for(const [id,rows] of Object.entries(m.datasets)){
+        if(!visible.has(id))continue;
+        datasets[id]=!fields.size?rows:rows.map(row=>{
+          let result=row;
+          for(const name of fields)if(Number.isFinite(row[name])){
+            finalClock=Math.max(finalClock??0,row[name]);
+            if(offset){
+              if(result===row)result={...row};
+              result[name]+=offset;
+            }
+          }
+          return result;
+        });
+      }
+      measurements.push({...m,datasets,experiment_id:last.experiment_id,definition_version:def.version,
+        measurement_id:String(i).padStart(10,'0')+'-'+m.measurement_id});
+    }
+    offset+=finalClock??observedMs(part)/1000;
+  }
+  // Time bounds and quantization describe local clocks. Cumulative coordinates
+  // may include fractional offsets even for an integer stopwatch.
+  const datasets=def.datasets.map(d=>({...d,dimensions:d.dimensions.map(dim=>{
+    if(!fields.has(dim.id))return dim;
+    const {max,quantization,origin,...clock}=dim;
+    return {...clock,type:'number'};
+  })}));
+  return {...last,definitions:[{...def,datasets}],measurements};
 }
 function ageText(ms) {
   if (ms == null) return '—';
@@ -169,6 +260,15 @@ function hasRecentReport(experiment,now=Date.now()){
   return now-experiment.latest<=limit;
 }
 function runProgress(experiment,now=Date.now()){
+  if(experiment?.parts){
+    const progress=experiment.parts.map(p=>runProgress(p,now));
+    const last=progress.at(-1);
+    const elapsed=progress.reduce((sum,p)=>sum+(p?.reported??p?.elapsed??0),0);
+    const budgets=experiment.parts.map((p,i)=>progress[i]?.budget??p.run?.budget_s);
+    const budget=budgets.every(n=>n>0)?budgets.reduce((a,b)=>a+b,0):null;
+    return {elapsed,budget,reported:elapsed,reportedWall:false,running:last?.running,live:last?.live,
+      ratio:budget==null?null:Math.min(1,elapsed/budget)};
+  }
   if(!experiment||!Number.isFinite(experiment.started)||!Number.isFinite(experiment.latest))return null;
   const running=experiment.status==='running';
   const live=hasRecentReport(experiment,now);
@@ -231,7 +331,7 @@ function selectorStatus(experiment, now = Date.now()) {
 }
 function updateOption(option, experiment, now = Date.now()) {
   const {label,tone,symbol} = selectorStatus(experiment,now);
-  option.textContent = symbol+' '+shortTitle(experiment.title);
+  option.textContent = symbol+' '+shortTitle(experiment.title)+(experiment.parts?' · '+experiment.parts.length+' runs':'');
   option.dataset.tone = tone;
   option.title = label+' · '+experiment.title;
   option.setAttribute('aria-label',label+' · '+experiment.title);
@@ -316,7 +416,8 @@ function headerIdentity(item){
   const title=tensor&&policy?tensor+' · '+policy:shortTitle(item.title);
   const settings=[];
   if(identity){
-    if(Number.isFinite(identity.budget_s)&&identity.budget_s>0)settings.push(['Budget',identity.budget_s+' s']);
+    const budget=item.parts?runProgress(item).budget:identity.budget_s;
+    if(Number.isFinite(budget)&&budget>0)settings.push(['Budget',budget+' s']);
     if(Number.isSafeInteger(identity.walkers)&&identity.walkers>0)settings.push(['Walkers',String(identity.walkers)]);
     if(typeof identity.seed==='string')settings.push(['Seed',identity.seed]);
     if(typeof identity.walker_state==='string')settings.push(['State',identity.walker_state]);
@@ -393,7 +494,8 @@ function showObservation(experiment, loading = false) {
     }
     meter.dataset.mode=extending?'stagnation':'minimum';
     $('dashboard-duration').textContent=progress?ageText(progress.elapsed*1000):'—';
-    $('dashboard-duration').title=stale?'Recorded duration through last observation; process status unconfirmed':'Elapsed since first observation, not GPU kernel time';
+    $('dashboard-duration').title=experiment.parts?'Active time across '+experiment.parts.length+' runs, excluding pauses between them':
+      stale?'Recorded duration through last observation; process status unconfirmed':'Elapsed since first observation, not GPU kernel time';
     $('dashboard-budget').textContent=progress?.budget!=null?(control?(extending?' +':' / min '+ageText(progress.budget*1000)):' / '+ageText(progress.budget*1000)):'';
     const note=$('dashboard-budget-note');
     note.hidden=!control;
@@ -433,9 +535,12 @@ function renderLive(archive) {
   renderArchive(dashboard,archive.archive,{sinceMs:archive.since,latestMs:archive.latest,sharedTime:true,showOverview:false});
 }
 function showPage() {
-  const page = location.hash.slice(1);
+  const [page,run] = location.hash.slice(1).split('/');
   const next = pages.includes(page) ? page : 'dashboard';
-  if (currentPage === next) return;
+  const pin = page==='dashboard'&&run&&/^[a-zA-Z0-9_-]{1,80}$/.test(run)?run:'';
+  if (currentPage === next && pinnedRun===pin) return;
+  pinnedRun=pin;
+  setFollowing(followPreference);
   currentPage = next;
   for (const name of pages) $('page-' + name).hidden = name !== next;
   for (const link of document.querySelectorAll('[data-view]')) {
@@ -449,10 +554,28 @@ function showPage() {
   requestAnimationFrame(fitVisiblePage);
 }
 function openExperiment(id) {
-  pendingSelection = id;
-  previewArchivedId = experimentItems.find(item=>item.id===id)?.archived ? id : '';
-  if (currentPage === 'dashboard') refresh(true,loaded);
-  else location.hash = 'dashboard';
+  location.hash='dashboard/'+id;
+}
+function showHistory(head,selected){
+  const menu=$('run-history'), link=$('run-link');
+  menu.hidden=!head?.parts;
+  link.hidden=!selected;
+  if(!selected)return;
+  if(head.id!==selected.id&&select.selectedIndex>=0)updateOption(select.options[select.selectedIndex],selected);
+  link.href='#dashboard/'+selected.id;
+  link.title='Dashboard through '+selected.id;
+  if(menu.hidden)return;
+  const signature=head.parts.map(p=>p.id).join('/');
+  if(menu.dataset.signature!==signature){
+    menu.dataset.signature=signature;
+    menu.replaceChildren(...head.parts.map((p,i)=>{
+      const option=new Option('History '+(i+1)+'/'+head.parts.length+' · '+p.id.slice(0,8),p.id);
+      option.title=p.title+' · '+p.id;
+      return option;
+    }).reverse());
+  }
+  menu.value=selected.id;
+  menu.title='Showing data through '+selected.id;
 }
 function updateOverview() {
   $('nav-sessions').textContent = number.format(groupSessions(experimentItems).length);
@@ -482,7 +605,7 @@ async function loadMaintenance(){
 function trashAction(kind,item){
   const button=iconAction('Delete '+kind,async()=>{
     if(maintenanceBusy||!maintenance)return;
-    const count=kind==='session'?item.items.length:1;
+    const count=kind==='session'?sessionRuns(item).length:1;
     if(!await confirmDialog({title:'Delete '+item.title+'?',body:'Permanently remove '+count+' experiment(s), their measurements and dashboard definitions. Deleted experiment IDs will no longer be collected.',confirm:'Delete',danger:true}))return;
     if(maintenanceBusy||!maintenance)return;
     maintenanceBusy=true;
@@ -517,7 +640,7 @@ function sessionStatus(session){
   return 'Idle';
 }
 function sessionBytes(session){
-  const sizes=session.items.map(item=>maintenanceStats?.experiment_bytes[item.id]);
+  const sizes=sessionRuns(session).map(item=>maintenanceStats?.experiment_bytes[item.id]);
   return sizes.every(Number.isFinite)?sizes.reduce((sum,n)=>sum+n,0):null;
 }
 function sessionStart(session){
@@ -540,7 +663,7 @@ function sessionSortValue(session,key){
     case 'status':return sessionStatus(session);
     case 'started':return sessionStart(session);
     case 'experiments':return session.items.length;
-    case 'count':return session.items.reduce((sum,item)=>sum+item.count,0);
+    case 'count':return sessionRuns(session).reduce((sum,item)=>sum+item.count,0);
     case 'bytes':return sessionBytes(session);
   }
 }
@@ -590,7 +713,7 @@ function renderSessionList(sessions){
     row.append(name,status,sessionDateCell(session),el('td',number.format(session.items.length),'tm-num'));
     if(maintenance){
       const bytes=sessionBytes(session);
-      row.append(el('td',number.format(session.items.reduce((sum,item)=>sum+item.count,0)),'tm-num'),el('td',mib(bytes),'tm-num'));
+      row.append(el('td',number.format(sessionRuns(session).reduce((sum,item)=>sum+item.count,0)),'tm-num'),el('td',mib(bytes),'tm-num'));
       controls.append(trashAction('session',session));
     }
     row.append(controls);return row;
@@ -739,11 +862,13 @@ function iconAction(label,fn,pathData){
   return button;
 }
 function dashboardAction(id){return iconAction('Open dashboard',()=>openExperiment(id),'M2 14V9M6 14V4M10 14V7M14 14V2M1 14.5h14');}
-function archiveAction(id){return iconAction('Download archive',()=>downloadArchive(id),'M8 2v8.5M4.5 7L8 10.5 11.5 7M2.5 13.5h11');}
+function archiveAction(id){return iconAction('Download this run only',()=>downloadArchive(id),'M8 2v8.5M4.5 7L8 10.5 11.5 7M2.5 13.5h11');}
 function renderExperiments() {
   $('maintenance-bytes-heading').hidden=!maintenance;
   const query = $('experiment-search').value.trim().toLowerCase();
-  const items = sortedRows(experimentItems.filter(e => (e.title + ' ' + tensorName(e) + ' ' + (e.description || '') + ' ' + (e.session?.title || '') + ' ' + (e.session?.group_title || '') + ' ' + e.id).toLowerCase().includes(query)),activeListSort('experiment'),experimentSortValue);
+  const items = sortedRows(experimentItems.filter(e => (e.parts||[e]).some(p=>
+    [p.title,tensorName(p),p.description,p.session?.title,p.session?.group_title,p.id].join(' ').toLowerCase().includes(query)
+  )),activeListSort('experiment'),experimentSortValue);
   $('experiment-count').textContent = number.format(items.length) + ' / ' + number.format(experimentItems.length);
   $('experiment-table-wrap').hidden = !items.length;
   $('experiment-empty').hidden = !!items.length;
@@ -757,6 +882,7 @@ function renderExperiments() {
     const row = document.createElement('tr');
     const title = document.createElement('td');
     title.append(el('strong',shortTitle(e.title)),el('span',e.id,'visualis-experiment-id'));
+    if(e.parts)title.append(el('span',e.parts.length+' runs','tm-meta'));
     // Detailed descriptions remain on the dashboard and searchable in the archive.
     title.title=[e.title,e.description].filter(Boolean).join('\n');
     const count = el('td',number.format(e.count),'tm-num');
@@ -886,17 +1012,39 @@ function keepArchive(next) {
   if(archiveCache.size>2) archiveCache.delete(archiveCache.keys().next().value);
 }
 function sameArchive(saved,selection,span) {
-  return saved?.id===selection.id && saved.span===span && saved.version===selection.version && saved.count<=selection.count;
+  return saved?.id===selection.id && saved.span===span && saved.version===selection.version && saved.count<=selection.count &&
+    (saved.windows?.length===selection.parts?.length) &&
+    (!selection.parts||selection.parts.every((part,i)=>sameArchive(saved.windows[i],part,span)));
 }
 async function loadArchive(selection,span,saved,signal) {
+  const {id,latest,version,count,parts}=selection;
+  if(!parts)return loadWindow(selection,span,saved,signal,span&&latest!=null?latest-span*60000:null);
+  const since=historySince(parts,span);
+  const windows=[];
+  let bytes=0, rows=0;
+  for(let i=0;i<parts.length;i++){
+    const part=parts[i], previous=saved?.windows?.[i];
+    // Keep a predecessor's terminal clock even when its series is outside the window.
+    const from=since==null||part.latest==null?since:Math.min(part.latest,since);
+    const cached=sameArchive(previous,part,span)&&(previous.since==null||previous.since<=from)?previous:null;
+    const current=cached&&cached.count===part.count?cached:await loadWindow(part,span,cached,signal,from);
+    windows.push(current);
+    for(const m of current.archive.measurements){
+      bytes+=measurementBytes(m);
+      if(++rows>10000||bytes>16*1024*1024)throw Error('Choose a smaller window or download individual archives');
+    }
+  }
+  return {archive:stitchArchive(parts,windows),windows,since,latest,id,version,count,span};
+}
+async function loadWindow(selection,span,saved,signal,since){
   const {id,latest,version,count}=selection;
-  const since=span && latest!==null ? latest-span*60000 : null;
   const params=new URLSearchParams({latest_snapshots:'true'});
   if(since!==null)params.set('since_ms',since);
   if(saved?.cursor)params.set('after_seq',saved.cursor);
   const response=await request('archives/'+encodeURIComponent(id)+'?'+params,'GET',undefined,signal);
   const data=await response.json();
   signal.throwIfAborted();
+  if(data.definitions.at(-1)?.version!==version)throw Error('Dashboard definition changed, refresh to load it');
   const archive=params.has('after_seq')?mergeWindow(saved.archive,data,since):data;
   return {archive,since,latest,id,version,count,span,cursor:response.headers.get('x-visualis-cursor')};
 }
@@ -974,6 +1122,10 @@ function sources(items) {
 
 // Keep append events in the window and only the newest owner of each snapshot.
 // Arrival order differs from observation order when a source reconnects.
+function measurementBytes(m){
+  if(!sizes.has(m))sizes.set(m,new TextEncoder().encode(JSON.stringify(m)).length);
+  return sizes.get(m);
+}
 function mergeWindow(old, delta, since) {
   const rows = new Map(old.measurements.map(m => [m.measurement_id,m]));
   for (const m of delta.measurements) rows.set(m.measurement_id,m);
@@ -997,10 +1149,7 @@ function mergeWindow(old, delta, since) {
   }
   delta.measurements = [...new Set([...snapshots.values()].map(x => x.m).concat(current))];
   let bytes = 0;
-  for (const m of delta.measurements) {
-    if (!sizes.has(m)) sizes.set(m,new TextEncoder().encode(JSON.stringify(m)).length);
-    bytes += sizes.get(m);
-  }
+  for (const m of delta.measurements) bytes+=measurementBytes(m);
   if (current.length > 10000 || bytes > 16*1024*1024) throw Error("Choose a smaller window or download the complete archive");
   return delta;
 }
@@ -1017,11 +1166,12 @@ async function refresh(force = false, selectionOnly = false) {
       signal.throwIfAborted();
       sourceItems = s.sources;
       const firstLoad=!loaded;
-      const changed = firstLoad || JSON.stringify(experimentItems) !== JSON.stringify(e.experiments);
-      if (previewArchivedId && !e.experiments.some(x => x.id === previewArchivedId && x.archived)) previewArchivedId = '';
+      const heads=continuationViews(e.experiments);
+      const changed = firstLoad || JSON.stringify(experimentItems) !== JSON.stringify(heads);
+      if (previewArchivedId && !heads.some(x => x.id === previewArchivedId && x.archived)) previewArchivedId = '';
       const explicit = pendingSelection || previewArchivedId;
-      nextSelection = chooseExperiment(e.experiments,experimentItems,nextSelection,explicit,following() && currentPage==='dashboard',loaded);
-      experimentItems = e.experiments;
+      nextSelection = chooseExperiment(heads,experimentItems,nextSelection,explicit,!pinnedRun&&following()&&currentPage==='dashboard',loaded);
+      experimentItems = heads;
       loaded = true;
       sources(sourceItems);
       updateOverview();
@@ -1035,25 +1185,33 @@ async function refresh(force = false, selectionOnly = false) {
     // Refresh status colors even if only the freshness deadline has changed.
     const byId = new Map(experimentItems.map(x=>[x.id,x]));
     for (const option of select.options) { const item=byId.get(option.value); if(item) updateOption(option,item); }
-    const previous = nextSelection;
     pendingSelection = '';
-    const candidate = byId.get(previous);
+    let candidate = byId.get(nextSelection);
+    if(pinnedRun&&!throughRun(candidate,pinnedRun)){
+      candidate=experimentItems.find(e=>throughRun(e,pinnedRun));
+    }
     if (candidate?.archived) {
       previewArchivedId = candidate.id;
       select.selectedIndex = -1;
     } else {
       previewArchivedId = '';
-      if (candidate) select.value = previous;
+      if (candidate) select.value = candidate.id;
     }
-    const selected = candidate?.archived ? candidate : byId.get(select.value);
-    selectedId = selected?.id || '';
+    const head = candidate || (!pinnedRun&&byId.get(select.value));
+    const selected = throughRun(head,pinnedRun);
+    selectedView=selected;
+    selectedId = head?.id || '';
     if(selectedId && !selected?.archived){try{localStorage.setItem('visualis-selected-experiment',selectedId);}catch{}}
-     if (currentPage !== 'dashboard') {
+    if (currentPage !== 'dashboard') {
       message('');
       return;
     }
+    showHistory(head,selected);
+    updateOverview();
     if (!selected) {
       resetView();
+      showObservation(null);
+      if(pinnedRun)throw Error('Dashboard unavailable for '+pinnedRun);
       message('');
       return;
     }
@@ -1081,7 +1239,7 @@ async function refresh(force = false, selectionOnly = false) {
     }
     showObservation(selected);
     message('');
-    preloadOther(id,span);
+    preloadOther(head.id,span);
   } catch (error) {
     if (error.name !== 'AbortError' && currentPage === 'dashboard' && !view) {
       $('dashboard-load').textContent = 'Could not load charts';
@@ -1230,9 +1388,18 @@ $('catalog-refresh').onclick=async()=>{
 };
 window.addEventListener('hashchange',showPage);
 $('refresh').onclick = () => refresh(true);
-$('follow-new').onclick=()=>{setFollowing(!following());try{localStorage.setItem(followKey,String(following()));}catch{}};
+$('follow-new').onclick=()=>{
+  if(pinnedRun){location.hash='dashboard';setFollowing(true);}
+  else setFollowing(!following());
+  try{localStorage.setItem(followKey,String(followPreference));}catch{}
+};
 $('reset-zoom').onclick = () => resetChartZoom(dashboard);
-select.onchange = () => { previewArchivedId = ''; selectedId = select.value; resetView(); refresh(true,loaded); };
+select.onchange = () => {
+  previewArchivedId = ''; pendingSelection = select.value;
+  if(pinnedRun)location.hash='dashboard';
+  else { resetView(); refresh(true,loaded); }
+};
+$('run-history').onchange=event=>openExperiment(event.target.value);
 $('range').onchange = () => { try{localStorage.setItem(rangeKey,$('range').value);}catch{} prefetch?.controller.abort(); prefetch=null; resetView(); refresh(true,loaded); };
 document.addEventListener('visualis:themechange', () => {
   if (view && currentPage === 'dashboard') renderLive(view);
@@ -1240,7 +1407,7 @@ document.addEventListener('visualis:themechange', () => {
 document.addEventListener('visualis:timezonechange', () => {
   if (view) {
     renderLive(view);
-    showObservation(experimentItems.find(experiment => experiment.id === selectedId));
+    showObservation(selectedView);
   }
   renderExperiments();
   showCatalogState();
@@ -1274,8 +1441,7 @@ if (currentPage !== 'dashboard') refresh();
 setInterval(() => { if (!document.hidden && !refreshRequest) refresh(); },5000);
 setInterval(() => {
   if (!document.hidden && currentPage === 'dashboard') {
-    const selected=experimentItems.find(e => e.id===selectedId);
-    if(selected) showObservation(selected,!view);
+    if(selectedView) showObservation(selectedView,!view);
   }
 },1000);
 document.addEventListener('visibilitychange', () => {

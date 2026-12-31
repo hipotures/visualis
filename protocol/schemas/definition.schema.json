@@ -3,6 +3,7 @@
   "$id": "https://hipotures.github.io/visualis/protocol/schemas/definition.schema.json",
   "type": "object",
   "additionalProperties": false,
+  "dependentRequired": {"continuation": ["session"]},
   "required": [
     "protocol_version",
     "experiment_id",
@@ -50,7 +51,21 @@
       "minProperties": 1,
       "properties": {
         "budget_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 315360000},
-        "cadence_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 86400}
+        "cadence_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 86400},
+        "work_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$"}
+      }
+    },
+    "continuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from"],
+      "properties": {
+        "from": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$"},
+        "elapsed": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$"}
+        }
       }
     },
     "datasets": {

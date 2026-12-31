@@ -21,6 +21,7 @@ jobs:
       - run: bash tests/integration/smoke-telemetry.sh
       - run: bash tests/integration/check-recovery.sh
       - run: bash tests/integration/check-history.sh
+      - run: bash tests/integration/check-continuation.sh
       - run: bash scripts/demo.sh
       - run: node tests/renderer/check-demo.mjs
       - run: |
@@ -28,4 +29,5 @@ jobs:
       - run: node tests/renderer/check-renderer.mjs
       - run: node tests/renderer/check-shell.mjs
       - run: node tests/renderer/check-live-selection.mjs
+      - run: node tests/renderer/check-continuation.mjs
       - run: node --input-type=module --check < web/renderer/renderer.js && node --input-type=module --check < demo/register.js && node --input-type=module --check < web/live/app.js

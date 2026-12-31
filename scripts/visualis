@@ -608,6 +608,9 @@ case "${1:---help}" in
     polls) polls ;;
     spool) setting VISUALIS_SPOOL ;;
     sandbox) shift; exec "$bin/visualis-source" sandbox "$@" ;;
+    start|link)
+        export VISUALIS_SPOOL="${VISUALIS_SPOOL:-$(setting VISUALIS_SPOOL)}"
+        exec "$bin/visualis-protocol" --publish-definition "$@" ;;
     status) shift; exec "$bin/visualis-protocol" --spool-status "$(setting VISUALIS_SPOOL)" "$@" ;;
     validate) shift; exec "$bin/visualis-protocol" "$@" ;;
     --help|-h|help)
@@ -620,6 +623,10 @@ Usage: visualis COMMAND
   polls           Show the last 100 server spool polls (in-memory ring buffer)
   --skill         Print the producer skill
   spool           Print the configured producer spool path
+  start DEFINITION [--resume [ID]]
+                  Publish a new experiment with a fresh ID, optionally following ID
+  link Y --resume [X]
+                  Link existing Y to X. Omit X for the last matching work ID
   sandbox [OPTIONS]
                   Stream standalone host hardware telemetry into the spool
                   without running a compute experiment (see sandbox --help)

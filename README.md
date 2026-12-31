@@ -11,6 +11,7 @@ them to the central server, which persists history in SQLite before acknowledgin
 - Stream standalone host hardware telemetry without a compute job:
   `visualis sandbox` (or `visualis sandbox --secs 30 --interval-ms 1000`)
 - [Instrument an experiment with the Visualis skill](skills/visualis/SKILL.md)
+- [Continue a dashboard across runs](protocol/README.md#continuing-a-dashboard)
 - [Protocol, schemas and examples](protocol/README.md)
 - [Build and test the Rust workspace](crates/README.md)
 - [Configure the central server](crates/visualis-server/README.md)

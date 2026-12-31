@@ -20,6 +20,7 @@
 .visualis-dashboard-controls {align-items:center;margin-bottom:var(--tm-space-3);gap:var(--tm-space-2)}
 .visualis-dashboard-controls .visualis-selection {flex:1 1 14rem;max-width:26rem}
 .visualis-dashboard-controls .tm-select.visualis-selection {width:100%}
+#run-history {width:auto;max-width:100%;font-variant-numeric:tabular-nums}
 .visualis-selection[data-tone="success"],.visualis-selection option[data-tone="success"] {color:var(--tm-success)}
 .visualis-selection[data-tone="success"] {border-color:var(--tm-success)}
 .visualis-selection[data-tone="danger"],.visualis-selection option[data-tone="danger"] {color:var(--tm-danger)}
@@ -181,6 +182,8 @@
         <div class="visualis-controls visualis-dashboard-controls" aria-label="Experiment controls">
           <label class="tm-sr-only" for="experiments">Experiment</label>
           <select id="experiments" class="tm-select visualis-selection"></select>
+          <select id="run-history" class="tm-select" aria-label="History through run" hidden></select>
+          <a id="run-link" class="tm-link" hidden>Permalink</a>
           <div class="tm-btn-group" role="group" aria-label="Dashboard controls">
             <button id="refresh" class="tm-btn tm-btn--icon" type="button" aria-label="Refresh" title="Refresh"><svg class="tm-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 3v3.5H9.5M12.6 6.5A5 5 0 1 0 13 9"/></svg></button>
             <button id="reset-zoom" class="tm-btn tm-btn--icon" type="button" aria-label="Reset zoom" title="Reset zoom"><svg class="tm-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>

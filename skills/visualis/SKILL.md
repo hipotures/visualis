@@ -1,6 +1,6 @@
 ---
 name: visualis
-version: "2026-12-28.1 (118ceef6)"
+version: "2026-12-31.1 (ef0ba4e5)"
 description: Instrument scientific or engineering experiments for Visualis using immutable versioned JSON definitions, ECharts options, and atomic per-measurement files. Use when asked to add live telemetry or publish a static experiment dashboard.
 ---
 
@@ -53,6 +53,24 @@ Do not guess a protocol or invent fields.
    path. Run source and central services separately. Report emitted file paths,
    representative definitions, units, cadence, overhead, tests and remaining
    limitations. Follow the repository's commit/push workflow.
+
+## Continue an existing dashboard
+
+Use a fresh experiment ID per run. Only link after confirming the producer
+resumes the same work from the intended checkpoint. Preserve the entire
+`session` object, including group and planned count, and `run.work_id`.
+Set `run.budget_s` to the new segment's budget. Use
+`visualis start definition.json --resume PREVIOUS_ID --budget-s 120` or
+`visualis link CURRENT_ID --resume PREVIOUS_ID` for a producer that already
+published a definition. Omitting the predecessor ID selects the newest
+earlier local run with the same session and stable work ID. Use an explicit
+ID for legacy runs or branches. A name match alone is insufficient.
+
+The wire field is `"continuation":{"from":"previous-id","elapsed":["wall"]}`.
+Keep clock fields local to the run, numeric and in seconds. Publish a terminal
+measurement with a final clock reading. Retain the same link on later definition
+versions and preserve shared dataset semantics. See the protocol section
+“Continuing a dashboard” for timing, layouts, links and rejection rules.
 
 ## What not to build
 

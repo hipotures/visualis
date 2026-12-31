@@ -1,5 +1,6 @@
 //! Version 1 shape, semantic and compatibility validation shared by the runtime.
 mod parse;
+pub mod continuation;
 use anyhow::{Context, Result, ensure};
 pub use parse::parse_json;
 use serde_json::{Map, Value};
@@ -265,7 +266,7 @@ pub fn validate_definition(v: &Value) -> Result<()> {
             "widgets",
             "layout",
         ],
-        &["description", "session", "run"],
+        &["description", "session", "run", "continuation"],
     )?;
     ensure!(
         v["protocol_version"].as_u64() == Some(VERSION),
@@ -288,7 +289,10 @@ pub fn validate_definition(v: &Value) -> Result<()> {
         }
     }
     if let Some(run) = v.get("run") {
-        let fields = object(run, &[], &["budget_s", "cadence_s"])?;
+        let fields = object(run, &[], &["budget_s", "cadence_s", "work_id"])?;
+        if let Some(key) = run.get("work_id") {
+            id(key)?;
+        }
         ensure!(!fields.is_empty(), "empty run metadata");
         if let Some(budget) = run.get("budget_s") {
             let n = finite(budget)?;
@@ -313,6 +317,7 @@ pub fn validate_definition(v: &Value) -> Result<()> {
             validate_dimension(dim)?;
         }
     }
+    continuation::validate(v)?;
     let widgets = named(&v["widgets"])?;
     for w in widgets.values() {
         object(
@@ -438,6 +443,14 @@ pub fn compatible(a: &Value, b: &Value) -> Result<()> {
     );
     ensure!(a.get("session")==b.get("session"), "session membership changed");
     ensure!(a.get("run")==b.get("run"), "run metadata changed");
+    let (old, new) = if version(&a["version"])? <= version(&b["version"])? { (a,b) } else { (b,a) };
+    if let Some(parent) = old.get("continuation") {
+        ensure!(new.get("continuation") == Some(parent), "continuation changed");
+    }
+    compatible_datasets(a,b)
+}
+
+fn compatible_datasets(a: &Value, b: &Value) -> Result<()> {
     let left = named(&a["datasets"])?;
     let right = named(&b["datasets"])?;
     for (id, x) in left {
