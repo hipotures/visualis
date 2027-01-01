@@ -78,11 +78,16 @@ returns one JSON document from a consistent database read snapshot, including
 session membership, statuses, first/last observations, dataset definitions,
 all append batches (e.g. rank trajectories), and the latest snapshot per
 dataset (e.g. identity, pinned references, results and model diagnostics).
+Each experiment uses the latest title and definition version. Its
+`dataset_definitions` list includes the latest layout's datasets first,
+followed by any retired datasets from older versions. Each ID appears once.
+An empty snapshot clears the previous rows even after a layout change.
 The export excludes host resource series, earlier replacement snapshots,
 local witness files and unpublished/unregistered jobs. It covers received
 telemetry only, and is suitable for analysis rather than independent proof
 verification. It works for existing session-aware archives. A single export
-at a time is limited to 1000 registered experiments, 64 MiB input and 16 MiB
+at a time is limited to 1000 registered experiments, 64 MiB input (including
+all definition versions) and 16 MiB
 output; an oversized request fails explicitly rather than silently truncating
 data. For raw per-experiment history use the existing archive download.
 

@@ -551,7 +551,7 @@ function showObservation(experiment, loading = false) {
 }
 function renderLive(archive) {
   // UTC can include pauses between runs. Keep the requested active duration separate.
-  renderArchive(dashboard,archive.archive,{sinceMs:archive.since,latestMs:archive.latest,
+  renderArchive(dashboard,archive.archive,{sinceMs:archive.since,startedMs:archive.started,latestMs:archive.latest,
     elapsedWindowS:archive.span*60,sharedTime:true,showOverview:false});
 }
 function showPage() {
@@ -1068,7 +1068,7 @@ async function loadArchive(selection,span,saved,signal) {
       if(++rows>10000||bytes>16*1024*1024)throw Error('Choose a smaller window or download individual archives');
     }
   }
-  return {archive:stitchArchive(parts,windows),windows,since,latest,id,version,count,span};
+  return {archive:stitchArchive(parts,windows),windows,since,started:selection.started,latest,id,version,count,span};
 }
 async function loadWindow(selection,span,saved,signal,since){
   const {id,latest,version,count}=selection;
@@ -1080,7 +1080,7 @@ async function loadWindow(selection,span,saved,signal,since){
   signal.throwIfAborted();
   if(data.definitions.at(-1)?.version!==version)throw Error('Dashboard definition changed, refresh to load it');
   const archive=params.has('after_seq')?mergeWindow(saved.archive,data,since):data;
-  return {archive,since,latest,id,version,count,span,cursor:response.headers.get('x-visualis-cursor')};
+  return {archive,since,started:selection.started,latest,id,version,count,span,cursor:response.headers.get('x-visualis-cursor')};
 }
 function preloadOther(selected,span) {
   const visible=experimentItems.filter(e=>!e.archived);

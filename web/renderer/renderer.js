@@ -85,24 +85,31 @@ function optionsSafe(value, depth=0, parent='') {
 }
 function checkRows(rows,dataset) {
   if(!Array.isArray(rows))throw Error('Dataset rows must be an array');
+  let firstTime=Infinity;
   for(const row of rows) {
     if(!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).length!==dataset.dimensions.length)throw Error('Invalid row');
     for(const d of dataset.dimensions) {
       if(!Object.hasOwn(row,d.id))throw Error('Missing dimension '+d.id);
       const v=row[d.id];
       if(v===null && d.nullable)continue;
-      const ok=d.type==='time'?typeof v==='string'&&v.endsWith('Z')&&Number.isFinite(Date.parse(v)):d.type==='integer'?Number.isSafeInteger(v):d.type==='number'?typeof v==='number'&&Number.isFinite(v):typeof v===d.type;
+      if(d.type==='time'){
+        const time=typeof v==='string'&&v.endsWith('Z')?Date.parse(v):NaN;
+        if(!Number.isFinite(time))throw Error('Invalid dimension '+d.id);
+        firstTime=Math.min(firstTime,time);
+        continue;
+      }
+      const ok=d.type==='integer'?Number.isSafeInteger(v):d.type==='number'?typeof v==='number'&&Number.isFinite(v):typeof v===d.type;
       if(!ok||d.min!=null&&v<d.min||d.max!=null&&v>d.max)throw Error('Invalid dimension '+d.id);
       if(d.quantization!=null){const q=(v-(d.origin??0))/d.quantization;if(!Number.isFinite(q)||Math.abs(q-Math.round(q))>Math.max(1e-8,Math.abs(q)*Number.EPSILON*4))throw Error('Invalid quantization '+d.id);}
     }
   }
+  return firstTime;
 }
 function canonical(v){return JSON.stringify(v,(_k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);}
 function uniqueMap(items,key) {
   const map=new Map();for(const x of items){if(map.has(x[key]))throw Error('Duplicate '+key);map.set(x[key],x);}return map;
 }
-function withResources(definition,datasets,rows,measurements,sinceMs) {
-  const visible=measurements.filter(m=>sinceMs===null||Date.parse(m.observed_at)>=sinceMs);
+function withResources(definition,datasets,rows,measurements,visible) {
   const readings=visible.filter(m=>m.resources);
   if(!readings.length)return definition;
   const inventory=measurements.findLast(m=>m.resources?.inventory)?.resources.inventory;
@@ -314,20 +321,41 @@ export function archiveModel(archive,{sinceMs=null}={}) {
       if(current&&canonical(dataset)!==canonical(current))throw Error('Incompatible dataset '+dataset.id);
     }
   }
-  const measurements=[...archive.measurements].sort((a,b)=>
-    Date.parse(a.observed_at)-Date.parse(b.observed_at)
-    || (a.measurement_id<b.measurement_id?-1:Number(a.measurement_id>b.measurement_id)));
-  uniqueMap(measurements,'measurement_id');
-  for(const m of measurements){
+  // Late arrivals need a full sort. Parse each timestamp once and reuse it
+  // for both experiment rows and the host resource window.
+  const timed=archive.measurements.map(m=>({m,time:Date.parse(m.observed_at)}));
+  timed.sort((a,b)=>a.time-b.time||
+    (a.m.measurement_id<b.m.measurement_id?-1:Number(a.m.measurement_id>b.m.measurement_id)));
+  const seen=new Set(), measurements=[], visible=[];
+  let firstRowMs=Infinity;
+  for(const {m,time} of timed){
+    if(seen.has(m.measurement_id))throw Error('Duplicate measurement_id');
+    seen.add(m.measurement_id);
     const d=definitions.get(m.definition_version);
-    if(!d||!Number.isFinite(Date.parse(m.observed_at))||m.experiment_id!==archive.experiment_id||m.protocol_version!==1)throw Error('Measurement/definition mismatch');
+    if(!d||!Number.isFinite(time)||m.experiment_id!==archive.experiment_id||m.protocol_version!==1)throw Error('Measurement/definition mismatch');
+    const active=sinceMs===null||time>=sinceMs;
+    measurements.push(m);
+    if(active)visible.push(m);
     for(const [id,values] of Object.entries(m.datasets)){
-      const old=d.datasets.find(x=>x.id===id);if(!old)throw Error('Unknown dataset '+id);checkRows(values,old);
+      const old=d.datasets.find(x=>x.id===id);if(!old)throw Error('Unknown dataset '+id);
+      const first=checkRows(values,old);
       const current=datasets.get(id);if(!current)continue;
-      if(current.mode==='snapshot')rows.set(id,[...values]);else if(sinceMs===null||Date.parse(m.observed_at)>=sinceMs)values.forEach(row=>rows.get(id).push(row));
+      if(active)firstRowMs=Math.min(firstRowMs,first);
+      if(current.mode==='snapshot')rows.set(id,[...values]);
+      else if(active)values.forEach(row=>rows.get(id).push(row));
     }
   }
-  return {definition:withResources(definition,datasets,rows,measurements,sinceMs),datasets,rows,measurements};
+  return {definition:withResources(definition,datasets,rows,measurements,visible),datasets,rows,measurements,firstRowMs};
+}
+
+// A time window is an upper bound on the visible duration. Batches may
+// contain events earlier than the first observation that reported them.
+function utcBounds(model,{sinceMs,startedMs,latestMs}) {
+  if(!Number.isFinite(sinceMs))return null;
+  const endValue=latestMs??Date.parse(model.measurements.at(-1)?.observed_at);
+  const startValue=Number.isFinite(startedMs)
+    ?Math.max(sinceMs,Math.min(startedMs,model.firstRowMs)):sinceMs;
+  return endValue>startValue?{startValue,endValue}:null;
 }
 
 // Precision affects presentation only. Exact strings never pass through Number.
@@ -760,19 +788,27 @@ function deferredChart(host,summary,widget,theme,timeline) {
   };
 }
 
+function reduceKpi(rows,d,method) {
+  if(method==='last')return rows.at(-1)?.[d.id];
+  let value=null;
+  for(const row of rows){
+    let next=row[d.id];
+    if(next==null)continue;
+    if(method==='sum'&&d.type==='integer')next=BigInt(next);
+    if(value===null)value=next;
+    else if(method==='max')value=Math.max(value,next);
+    else if(method==='min')value=Math.min(value,next);
+    else value+=next;
+  }
+  return value;
+}
+
 function kpi(item,w,cols) {
   const d=resolve(cols,w.field);
   const number=el('div','tm-kpi__value');
   item.append(number);
   return {update(model){
-    const values=model.rows.get(w.datasets[0]).map(r=>r[d.id]);
-    let value=values.at(-1);
-    if(w.reduce!=='last'){
-      const valid=values.filter(x=>x!=null);
-      if(!valid.length)value=null;
-      else if(w.reduce==='sum'&&d.type==='integer')value=valid.reduce((a,b)=>a+BigInt(b),0n);
-      else value=valid.reduce((a,b)=>w.reduce==='max'?Math.max(a,b):w.reduce==='min'?Math.min(a,b):a+b);
-    }
+    const value=reduceKpi(model.rows.get(w.datasets[0]),d,w.reduce);
     number.textContent=display(value,d);
     if(d.unit&&value!=null)number.append(el('span','tm-kpi__unit',' '+d.unit));
   }};
@@ -963,9 +999,7 @@ export function renderArchive(root,archive,options={}) {
       build(root,model,session.views,session.timeline,showOverview);
     }
     if(session.timeline){
-      const last=options.latestMs??Date.parse(model.measurements.at(-1)?.observed_at);
-      session.timeline.bounds=Number.isFinite(options.sinceMs)&&last>options.sinceMs
-        ?{startValue:options.sinceMs,endValue:last}:null;
+      session.timeline.bounds=utcBounds(model,options);
       session.timeline.elapsed=elapsedBounds(model,options.elapsedWindowS);
     }
     for(const view of session.views)view.update(model);

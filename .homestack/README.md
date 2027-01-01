@@ -16,6 +16,25 @@ settings and history share /home/app/data with SQLite WAL and SHM. Use
 SQLite backup facilities. During replacement HomeStack must retain the
 same mount path and volume. Never initialize over or copy a live database.
 
+## Local preflight on 2027-01-01
+
+The [isolated image check](../deploy/homestack/verify-image.sh) passed twice
+on rootless Podman (linux/amd64, local image `119de7fd1828`). Both runs
+retained all 720 samples and the source configuration through an outage,
+a stalled heartbeat, restart and container replacement. Each run included
+40 archive reads across four clients, with 400 bins per sample.
+
+| Measurement | First run | Second run |
+| --- | ---: | ---: |
+| Archive read p95 | 133 ms | 106 ms |
+| CPU time, one core | 1.57 s | 1.46 s |
+| Peak memory, 256 MiB limit with swap disabled | 65,175,552 bytes | 68,374,528 bytes |
+| OOM events | 0 | 0 |
+| Home volume after checkpoint | 10,300 KiB | 10,300 KiB |
+
+These short runs leave sustained capacity, disk quotas and Proxmox LXC
+volume transfer unverified.
+
 ## Preflight evidence (0.1.0; before removal of central login)
 
 [Reproduce the check](../deploy/homestack/README.md). Local rootless

@@ -18,7 +18,9 @@ experiment clocks. A window of 900 seconds on a 1,560-second history shows
 clock reading across datasets. Pauses between runs do not consume the window.
 The renderer recognizes numeric seconds named `wall` or `elapsed_s` for a
 single run and uses `continuation.elapsed` for linked runs. All series on
-the axis must use such a clock. UTC axes keep their timestamp bounds.
+the axis must use such a clock. UTC axes retain real timestamps. For a live run
+shorter than the selected window, the shared time axis begins at the first
+observation or an earlier event in the reported rows, within the window.
 
 The renderer applies chart colors and typography from the installed CSS
 tokens, uses SVG and confines rich-text tooltips. Focus a chart and use

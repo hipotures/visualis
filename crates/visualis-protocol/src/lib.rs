@@ -1,7 +1,9 @@
 //! Version 1 shape, semantic and compatibility validation shared by the runtime.
-mod parse;
 pub mod continuation;
+mod document;
+mod parse;
 use anyhow::{Context, Result, ensure};
+pub use document::{publish_document, read_document};
 pub use parse::parse_json;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -73,7 +75,7 @@ fn bound(v: &Value) -> Result<Option<f64>> {
         Ok(Some(finite(v)?))
     }
 }
-fn named<'a>(v: &'a Value) -> Result<BTreeMap<&'a str, &'a Value>> {
+fn named(v: &Value) -> Result<BTreeMap<&str, &Value>> {
     let mut m = BTreeMap::new();
     for x in array(v)? {
         ensure!(m.insert(id(&x["id"])?, x).is_none(), "duplicate ID");
@@ -441,13 +443,25 @@ pub fn compatible(a: &Value, b: &Value) -> Result<()> {
         a["experiment_id"] == b["experiment_id"],
         "experiment identity mismatch"
     );
-    ensure!(a.get("session")==b.get("session"), "session membership changed");
-    ensure!(a.get("run")==b.get("run"), "run metadata changed");
-    let (old, new) = if version(&a["version"])? <= version(&b["version"])? { (a,b) } else { (b,a) };
+    ensure!(
+        a.get("session") == b.get("session"),
+        "session membership changed"
+    );
+    ensure!(a.get("run") == b.get("run"), "run metadata changed");
+    let (old, new) = if version(&a["version"])? <= version(&b["version"])? {
+        (a, b)
+    } else {
+        (b, a)
+    };
     if let Some(parent) = old.get("continuation") {
-        ensure!(new.get("continuation") == Some(parent), "continuation changed");
+        ensure!(
+            new.get("continuation") == Some(parent),
+            "continuation changed"
+        );
+    } else {
+        continuation::check_elapsed(new, old)?;
     }
-    compatible_datasets(a,b)
+    compatible_datasets(a, b)
 }
 
 fn compatible_datasets(a: &Value, b: &Value) -> Result<()> {

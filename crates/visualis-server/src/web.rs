@@ -1,4 +1,5 @@
 //! Shared static assets, private-network operator API, and HomeStack health.
+mod session;
 use crate::App;
 use anyhow::Result;
 use axum::{
@@ -672,97 +673,6 @@ async fn export(State(a): State<App>, Path(id): Path<String>) -> Result<Response
     )
         .into_response())
 }
-// Compact analytical session export. A single SQLite read transaction
-// keeps status, membership, reference snapshots and trajectories consistent.
-// Keep every append batch, but only the latest replacement snapshot per
-// dataset. The per-experiment full export remains the raw audit archive.
-async fn session_export(State(a): State<App>, Path(id): Path<String>) -> Result<Response, ApiError> {
-    use tokio_stream::StreamExt;
-    const MAX_OUTPUT: usize = 16 * 1024 * 1024;
-    const MAX_INPUT: usize = 64 * 1024 * 1024;
-    static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-    let _slot = SLOT.try_acquire().map_err(|_| ApiError(
-        StatusCode::TOO_MANY_REQUESTS, "Another session summary is running".into()))?;
-    if !visualis_protocol::valid_id(&id) { return Err(bad("invalid session ID")); }
-    let too_large_session = || ApiError(StatusCode::PAYLOAD_TOO_LARGE,
-        "Session summary exceeds the size limit; use individual experiment archives".into());
-    let mut tx = a.db.begin().await?;
-    let definitions = sqlx::query_scalar::<_, String>(
-        "SELECT d.payload FROM definitions d
-         WHERE json_extract(d.payload,'$.session.id')=? AND
-         d.version=(SELECT max(x.version) FROM definitions x WHERE x.experiment_id=d.experiment_id)
-         ORDER BY d.experiment_id LIMIT 1001")
-        .bind(&id).fetch_all(&mut *tx).await?;
-    if definitions.is_empty(){return Err(missing());}
-    if definitions.len()>1000{return Err(too_large_session());}
-    let mut input_bytes=0usize;
-    let mut output_bytes=0usize;
-    let mut experiments=Vec::new();
-    let mut session_title=Value::Null;
-    for raw in definitions {
-        input_bytes=input_bytes.saturating_add(raw.len());
-        if input_bytes>MAX_INPUT{return Err(too_large_session());}
-        let def:Value=serde_json::from_str(&raw)?;
-        let eid=def["experiment_id"].as_str().ok_or_else(||bad("invalid stored experiment ID"))?;
-        if session_title.is_null(){session_title=def["session"]["title"].clone();}
-        let mut snapshots=serde_json::Map::new();
-        let mut append=serde_json::Map::new();
-        let mut modes=std::collections::BTreeMap::new();
-        for ds in def["datasets"].as_array().into_iter().flatten(){
-            if let Some(name)=ds["id"].as_str(){
-                modes.insert(name.to_owned(),ds["mode"].as_str().unwrap_or("").to_owned());
-            }
-        }
-        let mut first=Value::Null;
-        let mut last=Value::Null;
-        let mut status=Value::Null;
-        let mut count=0u64;
-        {
-            let mut rows=sqlx::query_scalar::<_,String>(
-                "SELECT payload FROM measurements WHERE experiment_id=? ORDER BY observed_ms,id")
-                .bind(eid).fetch(&mut *tx);
-            while let Some(raw)=rows.try_next().await?{
-                input_bytes=input_bytes.saturating_add(raw.len());
-                if input_bytes>MAX_INPUT{return Err(too_large_session());}
-                let mut m:Value=serde_json::from_str(&raw)?;
-                let time=m["observed_at"].clone();
-                if count==0{first=time.clone();}
-                last=time.clone();status=m["status"].clone();count+=1;
-                let mid=m["measurement_id"].clone();
-                if let Some(data)=m.get_mut("datasets").and_then(Value::as_object_mut){
-                    for (name,values) in std::mem::take(data){
-                        let batch=json!({"observed_at":time,"measurement_id":mid,"rows":values});
-                        match modes.get(&name).map(String::as_str){
-                            Some("snapshot")=>{snapshots.insert(name,batch);}
-                            Some("append")=>{
-                                let batches=append.entry(name).or_insert_with(||json!([]));
-                                batches.as_array_mut().expect("append dataset array").push(batch);
-                            }
-                            _=>return Err(bad("unknown stored dataset mode")),
-                        }
-                    }
-                }
-            }
-        }
-        let entry=json!({"id":eid,"title":def["title"],"description":def["description"],
-            "definition_version":def["version"],"session":def["session"],"status":status,
-            "first_observation":first,"last_observation":last,"measurement_count":count,
-            "dataset_definitions":def["datasets"],"snapshots":snapshots,"append":append});
-        output_bytes=output_bytes.saturating_add(serde_json::to_vec(&entry)?.len());
-        if output_bytes>MAX_OUTPUT{return Err(too_large_session());}
-        experiments.push(entry);
-    }
-    tx.commit().await?;
-    let body=serde_json::to_vec(&json!({"schema_version":1,"kind":"visualis-session-summary",
-        "session":{"id":id,"title":session_title},"exported_at":chrono::Utc::now().to_rfc3339(),
-        "coverage":{"append":"all collected batches","snapshots":"latest collected batch per dataset",
-            "resources":"omitted","witnesses":"not included","planned_unregistered":"not included as experiments"},
-        "experiments":experiments}))?;
-    if body.len()>MAX_OUTPUT{return Err(too_large_session());}
-    Ok(([(header::CONTENT_TYPE,"application/json".to_owned()),
-        (header::CONTENT_DISPOSITION,format!("attachment; filename=\"{id}-summary.json\"")),
-        (header::CACHE_CONTROL,"no-store".to_owned())],body).into_response())
-}
 async fn probe(State(a): State<App>) -> StatusCode {
     match sqlx::query_scalar::<_, i64>("SELECT count(*)>=0 FROM sources")
         .fetch_one(&a.db)
@@ -1038,7 +948,7 @@ pub async fn router(a: App) -> Result<Router> {
         .route("/api/v1/rank-catalog", get(rank_catalog))
         .route("/api/v1/archives/{id}", get(archive))
         .route("/api/v1/exports/{id}", get(export))
-        .route("/api/v1/session-exports/{id}", get(session_export))
+        .route("/api/v1/session-exports/{id}", get(session::export))
         .layer(axum::extract::DefaultBodyLimit::max(8192))
         .layer(axum::middleware::map_response(|mut response:Response| async move {
             let headers = response.headers_mut();

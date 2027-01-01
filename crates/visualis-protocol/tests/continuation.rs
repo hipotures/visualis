@@ -77,4 +77,12 @@ fn clocks_have_declared_second_units() {
     y["continuation"]["elapsed"] = json!(["gpu"]);
     y["datasets"][0]["dimensions"][2]["unit"] = json!("s");
     validate_definition(&y).unwrap();
+    // The link also applies to rows from a retired dataset in the same run.
+    let mut before = y.clone();
+    before.as_object_mut().unwrap().remove("continuation");
+    before["datasets"][0]["id"] = json!("retired");
+    before["datasets"][0]["dimensions"][2]["unit"] = json!("%");
+    y["version"] = json!(2);
+    assert!(compatible(&before, &y).is_err());
+    assert!(compatible(&y, &before).is_err());
 }

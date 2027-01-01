@@ -35,11 +35,13 @@ publish() {
   mv "$1/pending/$2.tmp" "$1/pending/$2.json"
 }
 start_source() {
+  : > "$tmp/$1.log"
   VISUALIS_HOST_MONITOR_SECONDS=0 VISUALIS_SPOOL="$tmp/$1" VISUALIS_SOURCE_TOKEN="$token" VISUALIS_SOURCE_BIND="${2:-127.0.0.1:0}" \
     "$bin"/visualis-source > "$tmp/$1.log" 2>&1 &
   printf -v "$1" '%d' "$!"
 }
 start_server() {
+  : > "$tmp/server.log"
   VISUALIS_DATA_DIR="$tmp/state" VISUALIS_BIND=127.0.0.1:0 \
     "$bin"/visualis-server > "$tmp/server.log" 2>&1 &
   collector=$!
@@ -61,6 +63,12 @@ printf '{}' > "$a/pending/bad name.json"
 printf '{"experiment_id":"%s","measurement_id":"c","measurement_id":"c"}' "$exp" > "$a/pending/c.json"
 ln -s "$fixture/measurement.json" "$a/pending/link.json"
 truncate -s 1048577 "$a/pending/large.json"
+# Small on disk but larger than both the wire document and page limits after serialization.
+awk 'BEGIN {
+  printf "{\"experiment_id\":\"demo-tensor\",\"measurement_id\":\"oversize\",\"datasets\":{\"progress\":["
+  for (i=0;i<150000;i++) printf "1e12,"
+  print "0]}}"
+}' > "$a/pending/oversize.json"
 cp "$fixture/measurement.json" "$a/pending/wrong.json"
 publish "$a" z
 publish "$a" z-1
@@ -69,6 +77,15 @@ addr=$(address "$tmp/first.log")
 source_api="http://$addr/api/v1/experiments/$exp"
 source_http() { curl -fsS --max-time 4 -H "Authorization: Bearer $token" "$source_api/$1" "${@:2}"; }
 source_http 'measurements?limit=100' | jq -e '.rejected>=100 and .next_after=="a100" and .measurements==[]'
+# Reject the whole ACK before any deletion if inventory IDs are repeated or outside the batch.
+for inventory in '["z","z"]' '["missing"]'; do
+  [[ $(source_http ack --json "{\"ids\":[\"z\",\"z-1\"],\"inventory_ids\":$inventory}" \
+      -o /dev/null -w '%{http_code}' 2>/dev/null || true) == 400 ]]
+  test -f "$a/pending/z.json"
+  test -f "$a/pending/z-1.json"
+done
+source_http 'measurements?after=link&limit=1' |
+  jq -e '.rejected==1 and .measurements==[] and .next_after=="oversize"'
 # Aborted transfer has no side effects.
 if source_http 'measurements?after=b101' --max-filesize 16 >/dev/null 2>&1; then exit 1; fi
 test -f "$a/pending/z.json"
@@ -78,7 +95,7 @@ register "$addr"
 wait_for acked "$a" z-1
 wait_for failed
 count 2
-test "$(find "$a/pending" -name '*.json' | wc -l)" -eq 207
+test "$(find "$a/pending" -name '*.json' | wc -l)" -eq 208
 for _ in 1 2; do source_http ack --json '{"ids":["z"]}' | jq -e '.acknowledged==["z"]'; done
 
 # A disconnected source leaves another source free to import.

@@ -1,17 +1,14 @@
 //! Read-only inspection of a spool while producers and the collector are active.
 use super::check_layout;
 use anyhow::{Context, Result, ensure};
-use visualis_protocol::{
-    MAX_FILE_BYTES, compatible, parse_json, valid_id, validate_definition, validate_measurement,
-    version,
-};
-use serde_json::Value;
 use std::{
     collections::BTreeMap,
     ffi::OsString,
-    fs,
-    io::{self, Read},
+    fs, io,
     path::{Path, PathBuf},
+};
+use visualis_protocol::{
+    compatible, read_document, valid_id, validate_definition, validate_measurement, version,
 };
 
 pub(super) fn json_paths(dir: &Path) -> Result<Vec<PathBuf>> {
@@ -32,20 +29,6 @@ pub(super) fn json_paths(dir: &Path) -> Result<Vec<PathBuf>> {
     }
     paths.sort();
     Ok(paths)
-}
-
-pub(super) fn read_document(path: &Path) -> Result<Value> {
-    let metadata = fs::symlink_metadata(path)?;
-    ensure!(
-        metadata.is_file() && metadata.len() <= MAX_FILE_BYTES as u64,
-        "invalid or oversized JSON file"
-    );
-    let mut bytes = Vec::new();
-    fs::File::open(path)?
-        .take(MAX_FILE_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= MAX_FILE_BYTES, "oversized JSON file");
-    Ok(parse_json(&bytes)?)
 }
 
 fn disappeared(error: &anyhow::Error) -> bool {

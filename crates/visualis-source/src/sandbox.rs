@@ -7,12 +7,13 @@ use chrono::{SecondsFormat, Utc};
 use clap::Args;
 use serde_json::{Value, json};
 use std::{
-    fs,
-    io::Write,
+    fs, io,
     path::{Path, PathBuf},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
-use visualis_protocol::{valid_id, validate_definition, validate_measurement};
+use visualis_protocol::{
+    publish_document, read_document, valid_id, validate_definition, validate_measurement,
+};
 
 const DEFAULT_ID: &str = "sandbox-host";
 const DEFAULT_SESSION_ID: &str = "sandbox";
@@ -201,62 +202,43 @@ fn resolve_spool(explicit: Option<&Path>) -> Result<PathBuf> {
     )
 }
 
-/// Atomically publish a JSON document using a non-.json temporary file + fsync + rename.
-fn write_atomic_json(target: &Path, value: &Value) -> Result<()> {
-    let dir = target.parent().context("missing parent directory")?;
-    let name = target
-        .file_name()
-        .and_then(|n| n.to_str())
-        .context("invalid target filename")?;
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let tmp = dir.join(format!(".{name}.{}.{nanos}.tmp", std::process::id()));
-    let bytes = serde_json::to_vec(value)?;
-    let write_res = (|| -> Result<()> {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&tmp, target)?;
-        #[cfg(unix)]
-        fs::File::open(dir)?.sync_all()?;
-        Ok(())
-    })();
-    if write_res.is_err() {
-        let _ = fs::remove_file(&tmp);
+/// Only reset samples from this sandbox. Check the entire directory before
+/// removing the first file. A concurrent ACK may have already removed a sample.
+fn reset_samples(pending: &Path, definition: &Value) -> Result<()> {
+    let mut samples = Vec::new();
+    for entry in fs::read_dir(pending)? {
+        let path = entry?.path();
+        let sample = match read_document(&path) {
+            Err(e)
+                if e.downcast_ref::<io::Error>()
+                    .is_some_and(|e| e.kind() == io::ErrorKind::NotFound) =>
+            {
+                continue;
+            }
+            result => result.with_context(|| format!("checking {}", path.display()))?,
+        };
+        validate_measurement(&sample, definition)?;
+        let mid = visualis_protocol::id(&sample["measurement_id"])?;
+        ensure!(
+            mid.starts_with("sb-")
+                && path == pending.join(format!("{mid}.json"))
+                && sample["datasets"]["sandbox"].is_array(),
+            "unexpected sandbox entry {}",
+            path.display()
+        );
+        samples.push(path);
     }
-    write_res
-}
-
-fn clear_dir_files(dir: &Path) -> Result<()> {
-    if !dir.try_exists()? {
-        return Ok(());
-    }
-    let meta = fs::symlink_metadata(dir)?;
-    ensure!(
-        meta.is_dir() && !meta.file_type().is_symlink(),
-        "expected regular directory: {}",
-        dir.display()
-    );
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        let ft = entry.file_type()?;
-        if ft.is_file() || ft.is_symlink() {
-            fs::remove_file(&path)?;
+    for path in samples {
+        match fs::remove_file(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            result => result?,
         }
     }
     Ok(())
 }
 
-/// Prepare `<spool>/<id>/{definitions,pending}`.
-/// When `append` is false, clears existing definition and pending files so the session starts fresh.
-/// Returns the validated definition in use.
+/// A sandbox shares the spool with real producers. Reuse an ID only when its
+/// single immutable definition identifies a sandbox created by this command.
 pub fn prepare_session(
     spool: &Path,
     id: &str,
@@ -266,43 +248,60 @@ pub fn prepare_session(
     append: bool,
 ) -> Result<Value> {
     ensure!(valid_id(id), "invalid sandbox experiment ID: {id}");
-    ensure!(valid_id(session_id), "invalid sandbox session ID: {session_id}");
-    fs::create_dir_all(spool)?;
-    let run_dir = spool.join(id);
-    if run_dir.try_exists()? {
-        let meta = fs::symlink_metadata(&run_dir)?;
-        ensure!(
-            meta.is_dir() && !meta.file_type().is_symlink(),
-            "sandbox path is not a regular directory: {}",
-            run_dir.display()
-        );
-    }
-    let defs_dir = run_dir.join("definitions");
-    let pending_dir = run_dir.join("pending");
-
-    if !append {
-        clear_dir_files(&defs_dir)?;
-        clear_dir_files(&pending_dir)?;
-    }
-
-    fs::create_dir_all(&defs_dir)?;
-    fs::create_dir_all(&pending_dir)?;
-
-    let def_path = defs_dir.join("00000001.json");
-    if append && def_path.is_file() {
-        let existing: Value = visualis_protocol::parse_json(&fs::read(&def_path)?)?;
-        validate_definition(&existing)?;
-        ensure!(
-            existing["experiment_id"] == id && existing["version"] == 1,
-            "existing sandbox definition does not match id={id} version=1"
-        );
-        return Ok(existing);
-    }
-
+    ensure!(
+        valid_id(session_id),
+        "invalid sandbox session ID: {session_id}"
+    );
     let definition = build_definition(id, session_id, session_title, title);
     validate_definition(&definition)?;
-    write_atomic_json(&def_path, &definition)?;
-    Ok(definition)
+    fs::create_dir_all(spool)?;
+    crate::directory(spool)?;
+    let run_dir = spool.join(id);
+    let defs_dir = run_dir.join("definitions");
+    let pending_dir = run_dir.join("pending");
+    let def_path = defs_dir.join("00000001.json");
+
+    match fs::create_dir(&run_dir) {
+        Ok(()) => {
+            fs::create_dir(&defs_dir)?;
+            fs::create_dir(&pending_dir)?;
+            publish_document(&def_path, &definition)?;
+            return Ok(definition);
+        }
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e.into()),
+    }
+
+    for dir in [&run_dir, &defs_dir, &pending_dir] {
+        crate::directory(dir)
+            .with_context(|| format!("invalid sandbox directory {}", dir.display()))?;
+    }
+    for entry in fs::read_dir(&defs_dir)? {
+        ensure!(
+            entry?.path() == def_path,
+            "unexpected definitions for {id}, use a fresh --id"
+        );
+    }
+    let existing = read_document(&def_path)?;
+    validate_definition(&existing)?;
+    let expected = build_definition(
+        id,
+        existing["session"]["id"].as_str().unwrap_or_default(),
+        existing["session"]["title"].as_str().unwrap_or_default(),
+        existing["title"].as_str().unwrap_or_default(),
+    );
+    ensure!(
+        existing == expected,
+        "{id} is not a sandbox, use a fresh --id"
+    );
+    if !append {
+        ensure!(
+            existing == definition,
+            "sandbox metadata changed, use a fresh --id"
+        );
+        reset_samples(&pending_dir, &existing)?;
+    }
+    Ok(existing)
 }
 
 fn format_summary_line(id: &str, observed_at: &str, resources: &Value) -> String {
@@ -418,10 +417,10 @@ impl Sampler {
         let stat_text = fs::read_to_string("/proc/stat").ok();
         let current = stat_text.as_deref().and_then(host_monitor::cpu_ticks);
         let cpu_pct = host_monitor::cpu_pct(self.prev_cpu, current);
-        if self.prev_cpu.is_none() || self.prev_cpu.map(|c| c.2) != current.map(|c| c.2) {
-            if let Ok(text) = fs::read_to_string("/proc/cpuinfo") {
-                self.cpu_info = host_monitor::cpu_inventory(&text);
-            }
+        if (self.prev_cpu.is_none() || self.prev_cpu.map(|c| c.2) != current.map(|c| c.2))
+            && let Ok(text) = fs::read_to_string("/proc/cpuinfo")
+        {
+            self.cpu_info = host_monitor::cpu_inventory(&text);
         }
         self.prev_cpu = current;
 
@@ -505,18 +504,32 @@ pub async fn run(args: SandboxArgs) -> Result<()> {
     let spool = resolve_spool(args.spool.as_deref())?;
     let title = args.resolved_title();
     let session_title = args.resolved_session_title();
-    let definition = prepare_session(&spool, &args.id, &args.session, &session_title, &title, args.append)?;
+    let start = Instant::now();
+    let deadline = args
+        .secs
+        .map(|s| {
+            start
+                .checked_add(Duration::from_secs(s))
+                .context("--secs is too large")
+        })
+        .transpose()?;
+    let definition = prepare_session(
+        &spool,
+        &args.id,
+        &args.session,
+        &session_title,
+        &title,
+        args.append,
+    )?;
     let pending_dir = spool.join(&args.id).join("pending");
     let interval = Duration::from_millis(args.interval_ms);
-    let deadline = args.secs.map(|s| Instant::now() + Duration::from_secs(s));
-    let start = Instant::now();
 
     println!(
         "Streaming host telemetry to {}/{}/ (session={}, {}, interval={}ms{})",
         spool.display(),
         args.id,
-        args.session,
-        title,
+        definition["session"]["id"].as_str().unwrap_or_default(),
+        definition["title"].as_str().unwrap_or_default(),
         args.interval_ms,
         if args.append { ", append" } else { ", fresh" }
     );
@@ -541,7 +554,13 @@ pub async fn run(args: SandboxArgs) -> Result<()> {
 
         let at_deadline = deadline.is_some_and(|dl| Instant::now() >= dl);
         let finishing = interrupted || at_deadline;
-        let status = if finishing { "completed" } else { "running" };
+        let status = if interrupted {
+            "interrupted"
+        } else if at_deadline {
+            "completed"
+        } else {
+            "running"
+        };
 
         seq += 1;
         let now = Utc::now();
@@ -557,11 +576,17 @@ pub async fn run(args: SandboxArgs) -> Result<()> {
             status,
             seq,
             elapsed_s,
-            resources.clone(),
+            resources,
         );
         validate_measurement(&measurement, &definition)?;
-        write_atomic_json(&pending_dir.join(format!("{measurement_id}.json")), &measurement)?;
-        println!("{}", format_summary_line(&args.id, &observed_at, &resources));
+        publish_document(
+            &pending_dir.join(format!("{measurement_id}.json")),
+            &measurement,
+        )?;
+        println!(
+            "{}",
+            format_summary_line(&args.id, &observed_at, &measurement["resources"])
+        );
 
         if finishing {
             break;
@@ -573,6 +598,7 @@ pub async fn run(args: SandboxArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_dir(name: &str) -> PathBuf {
         let nanos = SystemTime::now()
@@ -659,7 +685,20 @@ mod tests {
         )
         .unwrap();
         let pending = spool.join("sandbox-host/pending");
-        fs::write(pending.join("old-sample.json"), "{}").unwrap();
+        let old = pending.join("sb-old.json");
+        let time = "2026-12-26T18:00:00Z";
+        let sample = build_measurement(
+            DEFAULT_ID,
+            "sb-old",
+            time,
+            "completed",
+            1,
+            1.0,
+            json!({"sampled_at":time, "gpus":{}}),
+        );
+        publish_document(&old, &sample).unwrap();
+        assert!(publish_document(&old, &json!({})).is_err());
+        assert_eq!(read_document(&old).unwrap(), sample);
 
         // --append preserves existing files and definition.
         let def_append = prepare_session(
@@ -672,27 +711,79 @@ mod tests {
         )
         .unwrap();
         assert_eq!(def_append, def1);
-        assert!(pending.join("old-sample.json").is_file());
+        assert!(old.is_file());
 
-        // Default (append=false) clears prior pending files and rewrites definition cleanly.
+        // Check metadata and all entries before clearing any prior sample.
+        let reset =
+            |title| prepare_session(&spool, DEFAULT_ID, "sandbox", DEFAULT_TITLE, title, false);
+        assert!(reset("Changed").is_err());
+        assert!(old.is_file());
+        let extra = pending.join("notes.txt");
+        fs::write(&extra, "keep").unwrap();
+        assert!(reset(DEFAULT_TITLE).is_err());
+        assert!(old.is_file());
+        fs::remove_file(extra).unwrap();
+
+        // Default (append=false) clears verified samples and keeps the definition.
         let def_reset = prepare_session(
             &spool,
             "sandbox-host",
             "sandbox",
             "Host Telemetry Sandbox",
-            "Fresh Sandbox",
+            "Host Telemetry Sandbox",
             false,
         )
         .unwrap();
-        assert_eq!(def_reset["title"], "Fresh Sandbox");
+        assert_eq!(def_reset, def1);
         assert_eq!(def_reset["session"]["id"], "sandbox");
-        assert!(!pending.join("old-sample.json").exists());
-        assert!(spool.join("sandbox-host/definitions/00000001.json").is_file());
+        assert!(!old.exists());
+        assert!(
+            spool
+                .join("sandbox-host/definitions/00000001.json")
+                .is_file()
+        );
 
         // Reject invalid IDs cleanly.
         assert!(prepare_session(&spool, "../escape", "sandbox", "Bad", "Bad", false).is_err());
         assert!(prepare_session(&spool, "sandbox-host", "../bad", "Bad", "Bad", false).is_err());
 
+        fs::remove_dir_all(&spool).unwrap();
+    }
+
+    #[test]
+    fn sandbox_cannot_take_over_an_experiment() {
+        let spool = temp_dir("collision");
+        let run = spool.join("demo-tensor");
+        fs::create_dir_all(run.join("definitions")).unwrap();
+        fs::create_dir_all(run.join("pending")).unwrap();
+        let def = run.join("definitions/00000001.json");
+        let sample = run.join("pending/sample-000001.json");
+        let schema = include_bytes!("../../../protocol/examples/demo-tensor/definition.json");
+        let data = include_bytes!("../../../protocol/examples/demo-tensor/measurement.json");
+        fs::write(&def, schema).unwrap();
+        fs::write(&sample, data).unwrap();
+        for append in [false, true] {
+            assert!(
+                prepare_session(&spool, "demo-tensor", "sandbox", "Test", "Test", append).is_err()
+            );
+            assert_eq!(fs::read(&def).unwrap(), schema);
+            assert_eq!(fs::read(&sample).unwrap(), data);
+        }
+        fs::remove_dir_all(&spool).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sandbox_rejects_linked_pending_directories() {
+        let spool = temp_dir("links");
+        let prepare = |append| prepare_session(&spool, "one", "sandbox", "Test", "Test", append);
+        prepare(false).unwrap();
+        let pending = spool.join("one/pending");
+        fs::remove_dir(&pending).unwrap();
+        std::os::unix::fs::symlink(&spool, pending).unwrap();
+        assert!(prepare(true).is_err());
+        assert!(prepare(false).is_err());
+        assert!(spool.join("one/definitions/00000001.json").is_file());
         fs::remove_dir_all(&spool).unwrap();
     }
 

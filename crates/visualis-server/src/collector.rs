@@ -104,24 +104,39 @@ async fn import_definition(a: &App, s: &Source, exp: &str, ver: u64) -> Result<(
         return Ok(());
     }
     let mut tx = a.db.begin_with("BEGIN IMMEDIATE").await?;
-    if sqlx::query_scalar::<_, i64>("SELECT EXISTS(SELECT 1 FROM deleted_experiments WHERE experiment_id=?)")
-        .bind(exp).fetch_one(&mut *tx).await? != 0 {
+    if sqlx::query_scalar::<_, i64>(
+        "SELECT EXISTS(SELECT 1 FROM deleted_experiments WHERE experiment_id=?)",
+    )
+    .bind(exp)
+    .fetch_one(&mut *tx)
+    .await?
+        != 0
+    {
         return Ok(());
     }
-    let existing =
-        sqlx::query_scalar::<_, String>("SELECT payload FROM definitions WHERE experiment_id=?")
-            .bind(exp)
-            .fetch_all(&mut *tx)
-            .await?;
-    for raw in existing {
-        let old: Value = serde_json::from_str(&raw)?;
-        if old["version"] == ver {
-            ensure!(old == v, "concurrent definition conflict");
-        } else {
+    let mut layouts = Vec::new();
+    {
+        use tokio_stream::StreamExt;
+        let mut existing = sqlx::query_scalar::<_, String>(
+            "SELECT payload FROM definitions WHERE experiment_id=?",
+        )
+        .bind(exp)
+        .fetch(&mut *tx);
+        while let Some(raw) = existing.try_next().await? {
+            let old: Value = serde_json::from_str(&raw)?;
+            if old["version"] == ver {
+                ensure!(old == v, "concurrent definition conflict");
+                return Ok(());
+            }
             compatible(&old, &v)?;
+            // A link can arrive before or after an earlier unlinked layout.
+            // Already linked versions have passed the same ancestor checks.
+            if old.get("continuation").is_some() != v.get("continuation").is_some() {
+                layouts.push(old);
+            }
         }
     }
-    continuation::check_link(&mut tx, &v).await?;
+    continuation::check_link(&mut tx, &v, &layouts).await?;
     sqlx::query("INSERT INTO definitions(experiment_id,version,payload,source_id) VALUES(?,?,?,?) ON CONFLICT(experiment_id,version) DO NOTHING")
         .bind(exp).bind(ver as i64).bind(serde_json::to_string(&v)?).bind(&s.id).execute(&mut *tx).await?;
     tx.commit().await?;

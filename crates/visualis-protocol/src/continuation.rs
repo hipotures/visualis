@@ -68,9 +68,13 @@ pub fn check_ancestor(child: &Value, ancestor: &Value) -> Result<()> {
         "different work IDs"
     );
     compatible_datasets(child, ancestor)?;
-    if let Some(elapsed) = child["continuation"]["elapsed"].as_array() {
+    check_elapsed(child, ancestor)
+}
+
+pub(super) fn check_elapsed(linked: &Value, prior: &Value) -> Result<()> {
+    if let Some(elapsed) = linked["continuation"]["elapsed"].as_array() {
         let names = elapsed.iter().map(id).collect::<Result<_>>()?;
-        check_clocks(&names, ancestor, false)?;
+        check_clocks(&names, prior, false)?;
     }
     Ok(())
 }

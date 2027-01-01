@@ -151,8 +151,10 @@ ACK is idempotent: already absent IDs are acknowledged as absent/removed.
 Only exact requested IDs in that experiment's pending directory may be deleted.
 A partial failure must not report failed deletions as successful. Return errors
 and retry; unknown IDs are harmless because producers never reuse them.
-For extended telemetry, the ACK request may include `inventory_ids`, a subset
-of `ids` whose inventory snapshots the collector verified in committed storage.
+For extended telemetry, the ACK request may include `inventory_ids`, a unique
+subset of `ids` whose inventory snapshots the collector verified in committed
+storage. Duplicate or unrelated inventory IDs invalidate the entire request
+before deletion.
 
 The source may include optional `resources` on a measurement it serves. This
 contains `sampled_at` (UTC, no later than `observed_at`), host CPU and RAM
@@ -255,7 +257,8 @@ with the producer. Keep the link unchanged in every later version.
 * **Layout and links.** `#dashboard/X` shows X alone, `#dashboard/Y` shows X
   through Y with Y's layout. History changes the cutoff. The permalink pins
   it even while new runs arrive. Widget layout may change. Reused dataset
-  IDs require identical declarations across all versions of all ancestors.
+  IDs require identical declarations across all versions of the current run
+  and all ancestors, including layouts published before the link.
   Use a fresh ID when semantics change. Single-run downloads remain raw.
   The combined live window retains the usual 10,000 measurement and 16 MiB
   limits. Use a smaller range for larger histories.

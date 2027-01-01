@@ -59,7 +59,10 @@ api "$path?since_ms=10002000&latest_snapshots=true" |
   jq -e '[.measurements[].measurement_id]==["snapshot-new"]'
 api exports/demo-tensor -o "$work/all.json"
 jq -e '(.measurements|length)==10003 and .measurements[-3].measurement_id=="z" and (.definitions|length)==1' "$work/all.json"
-! grep -q '"source_id"' "$work/all.json"
+if grep -q '"source_id"' "$work/all.json"; then
+  echo 'Unexpected source ID in raw archive' >&2
+  exit 1
+fi
 api sources --json "$(jq -nc '{name:"First",url:"http://127.0.0.1:1",token:env.VISUALIS_TEST_SOURCE_TOKEN}')" >"$work/added"
 id=$(jq -er .id "$work/added")
 api "sources/$id" -X PATCH --json '{"enabled":false}' | jq -e .ok
@@ -108,8 +111,35 @@ jq -e '.kind=="visualis-session-summary" and .session.id=="s1" and (.experiments
   (.experiments[]|select(.id=="ats-session-test")|.measurement_count==2 and .status=="completed" and
     (.append.progress|length)==2 and .snapshots.distribution.rows[0].count==17) and
   (.experiments[]|select(.id=="ats-session-other")|.measurement_count==0 and .status==null)' "$work/session.json"
-! grep -q '"source_id"' "$work/session.json"
+if grep -q '"source_id"' "$work/session.json"; then
+  echo 'Unexpected source ID in session summary' >&2
+  exit 1
+fi
 [[ $(api session-exports/unknown -o /dev/null -w '%{http_code}' 2>/dev/null || true) == 404 ]]
+# A new layout can retire both an append dataset and a snapshot. Older
+# measurements must stay interpretable in the same session summary.
+sqlite3 -bail "$db" <<'SQL'
+INSERT INTO definitions
+SELECT experiment_id,2,json_set(payload,'$.version',2,'$.title','Distribution only',
+  '$.datasets',json_array(json_extract(payload,'$.datasets[1]')),
+  '$.widgets',json_array(json_extract(payload,'$.widgets[4]')),
+  '$.layout',json('[{"title":"Latest","panels":[{"title":"Distribution","columns":1,"widgets":["dist"]}]}]')),
+  source_id FROM definitions WHERE experiment_id='ats-session-test';
+INSERT INTO measurements(experiment_id,id,version,observed_ms,payload,source_id)
+SELECT experiment_id,'empty',2,3000,
+  json_set(payload,'$.definition_version',2,'$.measurement_id','empty',
+    '$.observed_at','1970-01-01T00:00:03Z','$.datasets',json('{"distribution":[]}')),
+  source_id FROM measurements WHERE experiment_id='ats-session-test' AND id='summary-end';
+SQL
+api exports/ats-session-test -o "$work/changes.json"
+"target/${VISUALIS_PROFILE:-release}/visualis-protocol" "$work/changes.json"
+api session-exports/s1 | jq -e --slurpfile previous "$work/session.json" '
+  ($previous[0].experiments[]|select(.id=="ats-session-test")) as $old |
+  .experiments[]|select(.id=="ats-session-test")|
+  .definition_version==2 and .title=="Distribution only" and .measurement_count==3 and
+  [.dataset_definitions[].id]==["distribution","progress","branches"] and
+  .append.progress==$old.append.progress and .snapshots.branches==$old.snapshots.branches and
+  .snapshots.distribution.rows==[] and .snapshots.distribution.measurement_id=="empty"'
 # Non-ats experiment IDs and v2 identity/reference snapshot datasets are returned universally.
 sqlite3 -bail "$db" <<'SQL'
 INSERT INTO definitions SELECT 'fmm-kw5-v2-test',version,json_set(payload,'$.experiment_id','fmm-kw5-v2-test','$.run',json('{"budget_s":7200,"cadence_s":5}')),source_id FROM definitions WHERE experiment_id='demo-tensor';
@@ -131,7 +161,7 @@ SQL
 api experiments | jq -e '.experiments[]|select(.id=="fmm-kw5-v2-test") | .run.budget_s==7200 and .run.cadence_s==5 and .trial_identity[0].tensor=="kw5" and .trial_summary[0].best_rank==53 and .rank_reference[0].catalog_zt==55'
 # Archive visibility is independent of producer status and measurements.
 api experiments/ats-session-test -X PATCH --json '{"archived":true}' | jq -e '.archived'
-api experiments | jq -e '.experiments[]|select(.id=="ats-session-test")|.archived and .status=="completed" and .count==2'
+api experiments | jq -e '.experiments[]|select(.id=="ats-session-test")|.archived and .status=="completed" and .count==3'
 api sessions/s1 -X PATCH --json '{"archived":true}' | jq -e '.archived and (.ids|length)==2'
 api experiments | jq -e '[.experiments[]|select(.session.id=="s1" and .archived)]|length==2'
 api sessions/s1 -X PATCH --json '{"archived":false}' | jq -e '.archived==false'
@@ -168,5 +198,18 @@ SQL
 api experiments | jq -e '.experiments | INDEX(.id) |
   .rank.rank_progress == {shape:"12×9×12",start_rank:36,best_rank:29,target:28} and
   .walk.rank_progress == {start_rank:36,best_rank:30} and .other.rank_progress == null'
+# Count experiments, including registrations without samples, once per ID.
+sqlite3 -bail "$db" <<'SQL'
+WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1000)
+INSERT INTO definitions
+SELECT printf('member-%d',i),1,json_set(payload,'$.experiment_id',printf('member-%d',i),
+  '$.session',json('{"id":"many","title":"Runs","group_id":"g","group_title":"Group"}')),source_id
+FROM n,definitions WHERE experiment_id='new-run' AND version=1;
+INSERT INTO definitions SELECT experiment_id,2,json_set(payload,'$.version',2),source_id
+FROM definitions WHERE experiment_id='member-1';
+SQL
+api session-exports/many | jq -e '(.experiments|length)==1000 and .experiments[0].definition_version==2'
+sqlite3 -bail "$db" "INSERT INTO definitions SELECT 'extra',1,json_set(payload,'$.experiment_id','extra'),source_id FROM definitions WHERE experiment_id='member-1' AND version=1"
+[[ $(api session-exports/many -o /dev/null -w '%{http_code}' 2>/dev/null || true) == 413 ]]
 [[ $(sqlite3 -bail "$db" "PRAGMA integrity_check") == ok ]]
 echo 'PASS migration, late snapshots, bounded windows, streaming export, session summaries, start ordering and private source edits'

@@ -140,25 +140,25 @@ fn gpu_readings() -> Result<Vec<Reading>> {
     }
     let raw = nvidia(&[QUERY, CSV])?;
     let mut cards = parse_gpu(&raw)?;
-    if !cards.is_empty() {
-        if let Ok(pcie) = nvidia(&["dmon", "-s", "t", "-c", "1"]) {
-            let pcie = parse_pcie(&pcie);
-            // Verify index-to-UUID association again before accepting index-only dmon.
-            if let Ok(map) = nvidia(&["--query-gpu=index,uuid", CSV]) {
-                let current: BTreeMap<u32, String> = map
-                    .lines()
-                    .filter_map(|line| {
-                        let (i, id) = line.split_once(',')?;
-                        Some((i.trim().parse().ok()?, id.trim().to_owned()))
-                    })
-                    .collect();
-                for card in &mut cards {
-                    if current.get(&card.index) == Some(&card.uuid) {
-                        if let Some(&(rx, tx)) = pcie.get(&card.index) {
-                            card.values[10] = rx;
-                            card.values[11] = tx;
-                        }
-                    }
+    if !cards.is_empty()
+        && let Ok(pcie) = nvidia(&["dmon", "-s", "t", "-c", "1"])
+    {
+        let pcie = parse_pcie(&pcie);
+        // Verify index-to-UUID association again before accepting index-only dmon.
+        if let Ok(map) = nvidia(&["--query-gpu=index,uuid", CSV]) {
+            let current: BTreeMap<u32, String> = map
+                .lines()
+                .filter_map(|line| {
+                    let (i, id) = line.split_once(',')?;
+                    Some((i.trim().parse().ok()?, id.trim().to_owned()))
+                })
+                .collect();
+            for card in &mut cards {
+                if current.get(&card.index) == Some(&card.uuid)
+                    && let Some(&(rx, tx)) = pcie.get(&card.index)
+                {
+                    card.values[10] = rx;
+                    card.values[11] = tx;
                 }
             }
         }
@@ -346,10 +346,10 @@ pub fn run(history: History, period: Duration, resctrl_dir: Option<PathBuf>) {
         let stat_text = fs::read_to_string("/proc/stat").ok();
         let current = stat_text.as_deref().and_then(cpu_ticks);
         let cpu_pct = cpu_pct(previous, current);
-        if previous.is_none() || previous.map(|c| c.2) != current.map(|c| c.2) {
-            if let Ok(text) = fs::read_to_string("/proc/cpuinfo") {
-                cpu = cpu_inventory(&text);
-            }
+        if (previous.is_none() || previous.map(|c| c.2) != current.map(|c| c.2))
+            && let Ok(text) = fs::read_to_string("/proc/cpuinfo")
+        {
+            cpu = cpu_inventory(&text);
         }
         previous = current;
         let hw_sample = hw.sample(stat_text.as_deref(), start);
@@ -411,7 +411,13 @@ pub const RESCTRL_FIELDS: [&str; 2] = ["ccd_l3_used_mib", "ccd_mbm_mb_s"];
 
 #[cfg(test)]
 pub fn attach(samples: &Samples, period: Duration, extended: bool, measurement: &mut Value) {
-    attach_with_hw(samples, period, extended, if extended { 2 } else { 0 }, measurement);
+    attach_with_hw(
+        samples,
+        period,
+        extended,
+        if extended { 2 } else { 0 },
+        measurement,
+    );
 }
 
 pub fn attach_with_hw(
@@ -455,21 +461,21 @@ pub fn attach_with_hw(
                 .retain(|field, _| GPU_METRICS[..2].contains(&field.as_str()));
         }
     }
-    if hw_version < 1 {
-        if let Some(obj) = reading.as_object_mut() {
-            for field in HOST_HW_FIELDS {
-                obj.remove(field);
-            }
-            if let Some(inv) = obj.get_mut("inventory").and_then(Value::as_object_mut) {
-                inv.remove("l3_domains");
-            }
+    if hw_version < 1
+        && let Some(obj) = reading.as_object_mut()
+    {
+        for field in HOST_HW_FIELDS {
+            obj.remove(field);
+        }
+        if let Some(inv) = obj.get_mut("inventory").and_then(Value::as_object_mut) {
+            inv.remove("l3_domains");
         }
     }
-    if hw_version < 2 {
-        if let Some(obj) = reading.as_object_mut() {
-            for field in RESCTRL_FIELDS {
-                obj.remove(field);
-            }
+    if hw_version < 2
+        && let Some(obj) = reading.as_object_mut()
+    {
+        for field in RESCTRL_FIELDS {
+            obj.remove(field);
         }
     }
     measurement["resources"] = reading;

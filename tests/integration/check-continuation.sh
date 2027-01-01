@@ -53,6 +53,15 @@ cli link "$last" --resume "$z"
 jq -e --arg z "$z" '.continuation.from==$z and .version==2' "$VISUALIS_SPOOL/$last/definitions/00000002.json"
 reject start "$fixture/definition.json" --resume
 reject link "$last" --resume "$x"
+# A compatible latest layout cannot hide an older dataset with different units.
+mkdir -p "$VISUALIS_SPOOL/retired/definitions"
+retired=$VISUALIS_SPOOL/retired/definitions
+jq '.experiment_id="retired" | .datasets[2].dimensions[3].unit="s"' "$xdef" >"$retired/00000001.json"
+jq 'del(.datasets[2],.widgets[8],.widgets[7],.layout[1].panels[1]) | .version=2' \
+  "$retired/00000001.json" >"$retired/00000002.json"
+reject link retired --resume "$x"
+test ! -e "$retired/00000003.json"
+mv "$VISUALIS_SPOOL/retired" "$tmp/retired"
 # The collector must check untrusted producers independently of the CLI.
 mkdir -p "$VISUALIS_SPOOL/forged"/{definitions,pending}
 jq '.experiment_id="forged" | .session.id="illegal"' "$ydef" >"$VISUALIS_SPOOL/forged/definitions/00000001.json"

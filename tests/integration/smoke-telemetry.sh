@@ -16,8 +16,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'cat "$work/source.log" "$work/server.log" >&2 || true' ERR
 source_token="$(openssl rand -hex 32)"
-source_url="http://127.0.0.1:18790"
-server_url="http://127.0.0.1:18080"
+bin="target/${VISUALIS_PROFILE:-release}"
 exp=demo-tensor
 id=sample-000001
 spool="$work/spool/$exp"
@@ -31,12 +30,18 @@ server_json(){ local method="$1" path="$2" payload="$3";curl -fsS --max-time 3 -
 source_health(){ curl -fsS --max-time 3 "$source_url/health" >/dev/null 2>&1; }
 server_health(){ curl -fsS --max-time 3 "$server_url/health/ready" >/dev/null 2>&1; }
 start_server(){
-  VISUALIS_DATA_DIR="$work/state" VISUALIS_BIND=127.0.0.1:18080 HOMESTACK_HEARTBEAT_SECONDS=10 target/${VISUALIS_PROFILE:-release}/visualis-server >>"$work/server.log" 2>&1 &
+  # Discard the previous listener address before forking the replacement.
+  : >"$work/server.log"
+  VISUALIS_DATA_DIR="$work/state" VISUALIS_BIND=127.0.0.1:0 HOMESTACK_HEARTBEAT_SECONDS=10 "$bin/visualis-server" >"$work/server.log" 2>&1 &
   server_pid=$!
+  wait_for grep -q 'listening on' "$work/server.log"
+  server_url="http://$(awk '/listening on/{print $NF;exit}' "$work/server.log")"
   wait_for server_health
 }
-VISUALIS_HOST_MONITOR_SECONDS=0 VISUALIS_SOURCE_TOKEN="$source_token" VISUALIS_SPOOL="$work/spool" VISUALIS_SOURCE_BIND=127.0.0.1:18790 target/${VISUALIS_PROFILE:-release}/visualis-source >"$work/source.log" 2>&1 &
+VISUALIS_HOST_MONITOR_SECONDS=0 VISUALIS_SOURCE_TOKEN="$source_token" VISUALIS_SPOOL="$work/spool" VISUALIS_SOURCE_BIND=127.0.0.1:0 "$bin/visualis-source" >"$work/source.log" 2>&1 &
 source_pid=$!
+wait_for grep -q 'listening on' "$work/source.log"
+source_url="http://$(awk '/listening on/{print $NF;exit}' "$work/source.log")"
 wait_for source_health
 [[ "$(curl -s -o /dev/null -w '%{http_code}' "$source_url/api/v1/experiments")" == 401 ]]
 source_get "experiments/$exp/measurements" | jq -e '.measurements|length==1'

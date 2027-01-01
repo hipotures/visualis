@@ -69,7 +69,7 @@ done
 [[ $(stat -c %a "$config") == 600 ]]
 token=$(sed -n 's/^VISUALIS_SOURCE_TOKEN=//p' "$config")
 [[ ${#token} == 64 ]]
-! grep -Fq "$token" "$tmp/output"
+[[ $(<"$tmp/output") != *"$token"* ]]
 spool=$(sed -n 's/^VISUALIS_SPOOL=//p' "$config")
 [[ $("$cli" spool) == "$spool" ]]
 touch "$spool/retained"
@@ -128,7 +128,7 @@ grep -Fq 'INFO  Config' <<< "$legacy_doctor"
 grep -Fq 'INFO  Data' <<< "$legacy_doctor"
 grep -Fq 'MV_SPOOL -> VISUALIS_SPOOL' <<< "$legacy_doctor"
 grep -Fq 'mv-outage.json -> ' <<< "$legacy_doctor"
-! grep -Fq "$legacy_token" <<< "$legacy_doctor"
+[[ $legacy_doctor != *"$legacy_token"* ]]
 # --dry-run does not modify disk
 dry_out=$(HOME="$legacy_home" "$legacy_home/.local/bin/visualis" migrate --dry-run "$legacy_session")
 grep -Fq 'PLAN config directory' <<< "$dry_out"
@@ -136,12 +136,12 @@ grep -Fq 'PLAN data directory' <<< "$dry_out"
 grep -Fq 'PLAN config key' <<< "$dry_out"
 grep -Fq 'PLAN outage marker' <<< "$dry_out"
 grep -Fq 'PLAN experiment registration' <<< "$dry_out"
-! grep -Fq "$legacy_token" <<< "$dry_out"
+[[ $dry_out != *"$legacy_token"* ]]
 [[ -d $legacy_home/.config/machina-visualis ]]
 [[ -f $legacy_session/.a2/mv-experiment ]]
 # actual migrate renames paths and keys, keeping permissions and token intact
 mig_out=$(HOME="$legacy_home" "$legacy_home/.local/bin/visualis" migrate "$legacy_session")
-! grep -Fq "$legacy_token" <<< "$mig_out"
+[[ $mig_out != *"$legacy_token"* ]]
 [[ ! -e $legacy_home/.config/machina-visualis ]]
 [[ -f $legacy_home/.config/visualis/source.env ]]
 [[ $(stat -c %a "$legacy_home/.config/visualis/source.env") == 600 ]]

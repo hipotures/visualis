@@ -1,8 +1,5 @@
 //! Publish only a definition. Producers still own measurements and solver state.
-use super::{
-    check_layout,
-    spool::{json_paths, read_document},
-};
+use super::{check_layout, spool::json_paths};
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, ValueEnum};
 use serde_json::{Value, json};
@@ -10,13 +7,13 @@ use std::{
     collections::BTreeSet,
     ffi::OsString,
     fs,
-    io::Write,
     path::{Path, PathBuf},
     time::SystemTime,
 };
 use uuid::Uuid;
 use visualis_protocol::{
-    MAX_FILE_BYTES, compatible, continuation, id, valid_id, validate_definition, version,
+    compatible, continuation, id, publish_document, read_document, valid_id, validate_definition,
+    version,
 };
 
 #[derive(Clone, ValueEnum)]
@@ -114,25 +111,6 @@ fn latest(root: &Path, d: &Value, before: SystemTime) -> Result<String> {
     Ok(key)
 }
 
-fn write_once(path: &Path, def: &Value) -> Result<()> {
-    let data = serde_json::to_vec(def)?;
-    ensure!(data.len() <= MAX_FILE_BYTES, "oversized definition");
-    let dir = path.parent().unwrap();
-    let tmp = dir.join(format!(".{}.tmp", Uuid::new_v4()));
-    let mut f = fs::File::create_new(&tmp)?;
-    let result = (|| -> Result<()> {
-        f.write_all(&data)?;
-        f.sync_all()?;
-        // A competing publisher must never replace a version.
-        fs::hard_link(&tmp, path)?;
-        Ok(())
-    })();
-    let _ = fs::remove_file(tmp);
-    result?;
-    fs::File::open(dir)?.sync_all()?;
-    Ok(())
-}
-
 pub fn publish(args: impl Iterator<Item = OsString>) -> Result<()> {
     let opt = Options::parse_from(args);
     let root = &opt.spool;
@@ -218,6 +196,10 @@ pub fn publish(args: impl Iterator<Item = OsString>) -> Result<()> {
             }
             for ancestor in &prior {
                 continuation::check_ancestor(&d, ancestor)?;
+                // A link applies to the whole run, including retired datasets.
+                for layout in &earlier {
+                    continuation::check_ancestor(layout, ancestor)?;
+                }
             }
             next = continuation::parent(prev).map(str::to_owned);
         }
@@ -233,7 +215,7 @@ pub fn publish(args: impl Iterator<Item = OsString>) -> Result<()> {
         fs::create_dir(base.join("pending"))?;
         fs::create_dir(base.join("definitions"))?;
     }
-    write_once(
+    publish_document(
         &base.join(format!("definitions/{:08}.json", version(&d["version"])?)),
         &d,
     )?;

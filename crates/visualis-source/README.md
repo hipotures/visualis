@@ -9,11 +9,12 @@ The spool root is trusted local producer storage, not a shared writable
 multi-tenant security boundary.
 
 By default, `visualis-source` removes empty, idle experiment directories
-(empty `pending/`, only regular `*.json` files in `definitions/`, and no
+(empty `pending/`, only regular numbered definitions such as `00000001.json`, and no
 activity for 24 hours) on startup and hourly thereafter. Set
 `VISUALIS_SPOOL_GC_HOURS=0` to disable automatic cleanup or adjust the age
-threshold. Unexpected files or non-empty `pending/` directories are never
-deleted.
+threshold. An unexpected entry at any level, including a temporary file or
+symlink, prevents cleanup of the entire experiment. Disable cleanup if you
+need local predecessor definitions for a later `visualis start --resume`.
 
 Implements the v1 source API. File reads are bounded and run on blocking
 workers. GET never deletes. ACK deletes exact requested regular files and
@@ -131,11 +132,16 @@ visualis sandbox --id thermal-check --title "Cooling check" --append
 
 The default experiment ID is `sandbox-host`, grouped under session `sandbox`
 (`Host Telemetry Sandbox`) so test runs appear in **Sessions** and can be
-archived with one click. Prior files for the experiment ID are cleared on
-startup so each test starts with a fresh time axis. Pass `--session` / `--session-title` to customize the session, `--id` /
-`--title` to customize the experiment, `--append` to keep prior samples, or
-`--secs` to exit cleanly with a `completed` sample after the specified duration.
-Without `--secs`, it streams until `Ctrl-C`/`SIGTERM`.
+archived with one click. By default a restart clears only verified pending
+sandbox samples. It preserves the immutable definition and all measurements
+already collected by the server. Use `--append` to keep pending samples and
+reuse the existing sandbox metadata. A reset refuses unexpected entries in
+`pending/`. Both modes refuse other producers' definitions.
+
+Use a fresh `--id` for a separate time axis or to change `--title`, `--session`
+or `--session-title`. The duration set by `--secs` ends with a `completed`
+sample. Without it, the sandbox streams until stopped. Ctrl-C and SIGTERM
+end the stream with an `interrupted` sample.
 
 ### On-demand process-count test
 

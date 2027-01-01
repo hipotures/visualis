@@ -11,13 +11,12 @@ use axum::{
     routing::{get, post},
 };
 use clap::{Parser, Subcommand};
-use visualis_protocol::{MAX_BATCH_BYTES, MAX_BATCH_FILES, MAX_FILE_BYTES, valid_id};
+use visualis_protocol::{MAX_BATCH_BYTES, MAX_BATCH_FILES, MAX_FILE_BYTES, read_document, valid_id};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::VecDeque,
     fs,
-    io::Read,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -141,18 +140,12 @@ fn experiment(a: &App, id: &str) -> Result<PathBuf> {
     directory(&p)?;
     Ok(p)
 }
-fn read_json(p: &Path) -> Result<Value> {
-    let m = fs::symlink_metadata(p)?;
-    ensure!(
-        m.is_file() && !m.file_type().is_symlink() && m.len() <= MAX_FILE_BYTES as u64,
-        "invalid or oversized JSON file"
-    );
-    let mut bytes = Vec::new();
-    fs::File::open(p)?
-        .take((MAX_FILE_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= MAX_FILE_BYTES, "oversized JSON file");
-    Ok(visualis_protocol::parse_json(&bytes)?)
+fn definition_version(path: &Path) -> Option<u64> {
+    let stem = path.file_name()?.to_str()?.strip_suffix(".json")?;
+    if stem.len() != 8 || !stem.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    stem.parse().ok().filter(|n| *n > 0)
 }
 fn versions(p: &Path, rejected: &mut usize) -> Result<Vec<u64>> {
     directory(p)?;
@@ -162,15 +155,7 @@ fn versions(p: &Path, rejected: &mut usize) -> Result<Vec<u64>> {
         if path.extension().is_none_or(|x| x != "json") {
             continue;
         }
-        let stem = path
-            .file_stem()
-            .and_then(|x| x.to_str())
-            .unwrap_or_default();
-        if let Ok(n) = stem.parse::<u64>()
-            && n > 0
-            && n <= 99_999_999
-            && stem == format!("{n:08}")
-        {
+        if let Some(n) = definition_version(&path) {
             versions.push(n);
         } else {
             eprintln!("invalid definition filename {path:?}");
@@ -203,16 +188,17 @@ async fn health(State(a): State<App>) -> Response {
             .into_response(),
     }
 }
-fn has_pending_json(dir: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
-        entry
-            .path()
-            .extension()
-            .is_some_and(|ext| ext == "json")
-    })
+fn has_pending_json(dir: &Path) -> Result<bool> {
+    match fs::symlink_metadata(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        result => ensure!(result?.is_dir(), "invalid pending directory"),
+    }
+    for entry in fs::read_dir(dir)? {
+        if entry?.path().extension().is_some_and(|ext| ext == "json") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 async fn inventory(State(a): State<App>, h: HeaderMap) -> Api {
     authorize(&a, &h)?;
@@ -238,7 +224,7 @@ async fn inventory(State(a): State<App>, h: HeaderMap) -> Api {
                 }
                 let versions = versions(&dir, &mut rejected)?;
                 if !versions.is_empty() {
-                    let has_pending = has_pending_json(&entry.path().join("pending"));
+                    let has_pending = has_pending_json(&entry.path().join("pending"))?;
                     out.push(json!({"id":id,"versions":versions,"has_pending":has_pending}));
                 }
                 Ok(())
@@ -267,7 +253,7 @@ async fn definition(
     blocking(move || {
         let dir = experiment(&a, &id)?.join("definitions");
         directory(&dir)?;
-        let x = read_json(&dir.join(format!("{v:08}.json")))?;
+        let x = read_document(&dir.join(format!("{v:08}.json")))?;
         ensure!(
             x["experiment_id"].as_str() == Some(id.as_str()) && x["version"].as_u64() == Some(v),
             "definition identity mismatch"
@@ -293,12 +279,12 @@ fn page(
 ) -> Result<Value> {
     use std::collections::BTreeSet;
     if !dir.try_exists()? {
-        return Ok(json!({"measurements":[],"rejected":0}));
+        return Ok(json!({"measurements":[],"rejected":0,"next_after":null}));
     }
     directory(dir)?;
     // Bound the selection even when an experiment has a large backlog.
     // Filenames are ordered by stem, not extension (e.g. "a" precedes "a-1").
-    let mut names = BTreeSet::new();
+    let mut names = BTreeSet::<String>::new();
     let mut rejected = 0;
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
@@ -316,7 +302,9 @@ fn page(
             }
             continue;
         }
-        if after.is_some_and(|k| name <= k) {
+        if after.is_some_and(|k| name <= k)
+            || (names.len() > limit && names.last().is_some_and(|k| name > k.as_str()))
+        {
             continue;
         }
         names.insert(name.to_string());
@@ -328,7 +316,6 @@ fn page(
     let mut size = 256;
     let mut last = None;
     let mut more = false;
-    let resources = a.resources.read().expect("resource history lock").clone();
     let mut sent_inventory = false;
     for (index, name) in names.into_iter().enumerate() {
         if index >= limit {
@@ -336,7 +323,7 @@ fn page(
             break;
         }
         let path = dir.join(format!("{name}.json"));
-        let item = read_json(&path).and_then(|x| {
+        let item = read_document(&path).and_then(|x| {
             ensure!(
                 x["experiment_id"] == exp && x["measurement_id"] == name,
                 "measurement identity mismatch"
@@ -346,13 +333,16 @@ fn page(
         match item {
             Ok(mut x) => {
                 let enriched = x.get("resources").is_none();
-                host_monitor::attach_with_hw(
-                    &resources,
-                    a.resource_period,
-                    extended,
-                    hw_version,
-                    &mut x,
-                );
+                if enriched {
+                    // Copy only the matching reading. Never hold the history lock during I/O.
+                    host_monitor::attach_with_hw(
+                        &a.resources.read().expect("resource history lock"),
+                        a.resource_period,
+                        extended,
+                        hw_version,
+                        &mut x,
+                    );
+                }
                 let inventory = enriched
                     .then(|| {
                         x.get_mut("resources")
@@ -365,12 +355,11 @@ fn page(
                         .lock()
                         .expect("inventory delivery lock")
                 });
-                if let (Some(inventory), Some(delivery)) = (inventory, delivery.as_mut()) {
-                    if delivery.get(exp).and_then(|state| state.confirmed.as_ref())
+                if let (Some(inventory), Some(delivery)) = (inventory, delivery.as_mut())
+                    && delivery.get(exp).and_then(|state| state.confirmed.as_ref())
                         != Some(&inventory)
-                    {
-                        x["resources"]["inventory"] = inventory;
-                    }
+                {
+                    x["resources"]["inventory"] = inventory;
                 }
                 let mut bytes = serde_json::to_vec(&x)?.len();
                 if enriched && bytes > MAX_FILE_BYTES {
@@ -384,6 +373,14 @@ fn page(
                             .remove("resources");
                         bytes = serde_json::to_vec(&x)?.len();
                     }
+                }
+                // Compact numeric literals may expand on the wire. Retain the
+                // offending file and advance the cursor past it like any bad JSON.
+                if bytes > MAX_FILE_BYTES {
+                    rejected += 1;
+                    eprintln!("retained {path:?}: oversized serialized measurement");
+                    last = Some(name);
+                    continue;
                 }
                 size += bytes + 1;
                 if size > MAX_BATCH_BYTES.min(2 * 1024 * 1024) {
@@ -409,7 +406,9 @@ fn page(
         }
         last = Some(name);
     }
-    Ok(json!({"measurements":out,"rejected":rejected,"next_after":if more{last}else{None}}))
+    let mut batch = json!({"rejected":rejected,"next_after":if more{last}else{None}});
+    batch["measurements"] = Value::Array(out);
+    Ok(batch)
 }
 async fn measurements(
     State(a): State<App>,
@@ -463,14 +462,14 @@ async fn ack(
     Json(q): Json<Ack>,
 ) -> Api {
     authorize(&a, &h)?;
-    let unique: std::collections::BTreeSet<_> = q.ids.iter().collect();
+    let mut unique: std::collections::BTreeSet<_> = q.ids.iter().collect();
     if !valid_id(&id)
         || q.ids.is_empty()
         || q.ids.len() > MAX_BATCH_FILES
         || unique.len() != q.ids.len()
         || q.ids.iter().any(|x| !valid_id(x))
         || q.inventory_ids.len() > q.ids.len()
-        || q.inventory_ids.iter().any(|id| !unique.contains(id))
+        || q.inventory_ids.iter().any(|id| !unique.remove(id))
     {
         return Err(bad("invalid ACK"));
     }
@@ -518,114 +517,77 @@ async fn ack(
     })
     .await
 }
-/// Remove idle experiment directories whose `pending/` is empty and whose newest
-/// metadata timestamp is older than `max_age`. Uses `remove_dir` so unexpected
-/// files or subdirectories are never deleted.
+/// Inspect the whole experiment before unlinking anything. An unreadable entry,
+/// unexpected file or active publisher must leave the definitions intact.
+fn remove_idle_experiment(
+    exp: &Path,
+    max_age: Duration,
+    now: std::time::SystemTime,
+) -> std::io::Result<bool> {
+    let meta = fs::symlink_metadata(exp)?;
+    if !meta.is_dir() {
+        return Ok(false);
+    }
+    let mut latest = meta.modified()?;
+    let mut pending = None;
+    let mut definitions = None;
+    let mut files = Vec::new();
+    for entry in fs::read_dir(exp)? {
+        let entry = entry?;
+        let meta = entry.metadata()?;
+        if !meta.is_dir() {
+            return Ok(false);
+        }
+        latest = latest.max(meta.modified()?);
+        let path = entry.path();
+        match entry.file_name().to_str() {
+            Some("pending") => {
+                if fs::read_dir(&path)?.next().is_some() {
+                    return Ok(false);
+                }
+                pending = Some(path);
+            }
+            Some("definitions") => {
+                for file in fs::read_dir(&path)? {
+                    let file = file?;
+                    let meta = file.metadata()?;
+                    if !meta.is_file() || definition_version(&file.path()).is_none() {
+                        return Ok(false);
+                    }
+                    latest = latest.max(meta.modified()?);
+                    files.push(file.path());
+                }
+                definitions = Some(path);
+            }
+            _ => return Ok(false),
+        }
+    }
+    if !now.duration_since(latest).is_ok_and(|age| age >= max_age) {
+        return Ok(false);
+    }
+    // If a sample appeared during the scan, rmdir fails before we touch its schema.
+    if let Some(dir) = pending {
+        fs::remove_dir(dir)?;
+    }
+    for path in files {
+        fs::remove_file(path)?;
+    }
+    if let Some(dir) = definitions {
+        fs::remove_dir(dir)?;
+    }
+    fs::remove_dir(exp)?;
+    Ok(true)
+}
+
 fn gc_spool(root: &Path, max_age: Duration, now: std::time::SystemTime) -> usize {
     let Ok(entries) = fs::read_dir(root) else {
         return 0;
     };
-    let mut removed = 0usize;
+    let mut removed = 0;
     for entry in entries.flatten() {
-        let Ok(ft) = entry.file_type() else {
-            continue;
-        };
-        if !ft.is_dir() || ft.is_symlink() {
-            continue;
-        }
-        let name = entry.file_name();
-        let Some(id) = name.to_str() else {
-            continue;
-        };
-        if !valid_id(id) {
-            continue;
-        }
-        let exp = entry.path();
-        let Ok(exp_meta) = fs::symlink_metadata(&exp) else {
-            continue;
-        };
-        let mut latest = match exp_meta.modified() {
-            Ok(t) => t,
-            Err(_) => continue,
-        };
-        let pending = exp.join("pending");
-        if let Ok(pmeta) = fs::symlink_metadata(&pending) {
-            if !pmeta.is_dir() || pmeta.file_type().is_symlink() {
-                continue;
-            }
-            if let Ok(t) = pmeta.modified()
-                && t > latest
-            {
-                latest = t;
-            }
-            // Skip if pending/ has ANY entry (including .tmp or malformed files).
-            let Ok(mut piter) = fs::read_dir(&pending) else {
-                continue;
-            };
-            if piter.next().is_some() {
-                continue;
-            }
-        }
-        let defs = exp.join("definitions");
-        let mut def_files = Vec::new();
-        let mut safe = true;
-        if let Ok(dmeta) = fs::symlink_metadata(&defs) {
-            if !dmeta.is_dir() || dmeta.file_type().is_symlink() {
-                continue;
-            }
-            if let Ok(t) = dmeta.modified()
-                && t > latest
-            {
-                latest = t;
-            }
-            let Ok(diter) = fs::read_dir(&defs) else {
-                continue;
-            };
-            for df in diter.flatten() {
-                let dpath = df.path();
-                let Ok(dft) = df.file_type() else {
-                    safe = false;
-                    break;
-                };
-                // Only remove regular *.json definitions; skip in-flight temp files.
-                if !dft.is_file() || dft.is_symlink() || dpath.extension().is_none_or(|e| e != "json")
-                {
-                    safe = false;
-                    break;
-                }
-                if let Ok(m) = fs::symlink_metadata(&dpath)
-                    && let Ok(t) = m.modified()
-                    && t > latest
-                {
-                    latest = t;
-                }
-                def_files.push(dpath);
-            }
-        }
-        if !safe {
-            continue;
-        }
-        let Ok(age) = now.duration_since(latest) else {
-            continue;
-        };
-        if age < max_age {
-            continue;
-        }
-        for file in def_files {
-            if fs::remove_file(&file).is_err() {
-                safe = false;
-            }
-        }
-        if !safe {
-            continue;
-        }
-        if pending.is_dir() {
-            let _ = fs::remove_dir(&pending);
-        }
-        if defs.is_dir() {
-            let _ = fs::remove_dir(&defs);
-        }
-        if fs::remove_dir(&exp).is_ok() {
+        if entry.file_name().to_str().is_some_and(valid_id)
+            && remove_idle_experiment(&entry.path(), max_age, now).unwrap_or(false)
+        {
             removed += 1;
         }
     }
@@ -760,6 +722,10 @@ mod tests {
         let old_empty = make_exp("old-empty", false, false);
         let old_pending = make_exp("old-pending", true, false);
         let old_extra = make_exp("old-extra", false, true);
+        let old_unknown = make_exp("old-unknown", false, false);
+        fs::write(old_unknown.join("definitions/notes.json"), "{}").unwrap();
+        let old_temp = make_exp("old-temp", false, false);
+        fs::write(old_temp.join("pending/still-writing.tmp"), "").unwrap();
         let fresh_empty = make_exp("fresh-empty", false, false);
 
         // Advance clock by 25h relative to creation; touch fresh_empty to 24h30m in future.
@@ -773,9 +739,10 @@ mod tests {
         let removed = gc_spool(&root, Duration::from_secs(24 * 3600), fake_now);
         assert_eq!(removed, 1);
         assert!(!old_empty.exists());
-        assert!(old_pending.exists());
-        assert!(old_extra.exists());
-        assert!(fresh_empty.exists());
+        for kept in [old_pending, old_extra, old_unknown, old_temp, fresh_empty] {
+            assert!(kept.join("definitions/00000001.json").is_file());
+            assert!(kept.join("pending").is_dir());
+        }
         fs::remove_dir_all(&root).unwrap();
     }
 }

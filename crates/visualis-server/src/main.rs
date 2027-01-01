@@ -188,10 +188,9 @@ async fn main() -> Result<()> {
                 .get(format!("http://{probe_addr}/health/probe"))
                 .send()
                 .await
+                && r.status().is_success()
             {
-                if r.status().is_success() {
-                    h.beat();
-                }
+                h.beat();
             }
         }
     });

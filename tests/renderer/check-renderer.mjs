@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 // Load the browser ES module without requiring a Node package or build step.
 const source=await readFile(new URL('../../web/renderer/renderer.js',import.meta.url),'utf8');
-const {chartPresentation,archiveModel,display,formatTime,renderTable,sortedRows}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {table as renderTable};\n').toString('base64'));
+const {chartPresentation,archiveModel,display,formatTime,renderTable,sortedRows,reduceKpi,utcBounds}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {table as renderTable,reduceKpi,utcBounds};\n').toString('base64'));
 const option={xAxis:{type:'time'},yAxis:[{type:'value',min:0,max:100},{type:'value',position:'right',minInterval:1}],series:[{type:'line',step:'end'}]};
 const mobile=chartPresentation(310,250,option,690000);
 const closure=chartPresentation(310,250,{yAxis:{type:'value',scale:true}},0,{y:[4.999933899]});
@@ -64,6 +64,14 @@ assert.equal(display('9007199254740993',{precision:0}),'9007199254740993');
 assert.equal(display(1.25e-10,{precision:2,notation:'scientific'}),'1.25e-10');
 assert.equal(display(1.25,{precision:3}),'1.250');
 assert.equal(display(null),'—');
+const count={id:'n',type:'integer'}, counts=[{n:Number.MAX_SAFE_INTEGER},{n:2},{n:null}];
+assert.equal(reduceKpi(counts,count,'last'),null);
+assert.equal(reduceKpi(counts,count,'sum'),9007199254740993n);
+assert.equal(reduceKpi(counts,count,'min'),2);
+assert.equal(reduceKpi(counts,count,'max'),Number.MAX_SAFE_INTEGER);
+assert.equal(reduceKpi([{n:null}],count,'sum'),null);
+assert.equal(reduceKpi([{n:0},{n:0.25}],{...count,type:'number'},'sum'),0.25);
+assert.equal(display(reduceKpi([],count,'last')),'—');
 const json=async path=>JSON.parse(await readFile(new URL('../../'+path,import.meta.url),'utf8'));
 for(const name of ['demo-tensor','demo-cwc','demo-benchmark']){
   const archive=await json('examples/'+name+'/archive.json');
@@ -75,6 +83,16 @@ for(const name of ['demo-tensor','demo-cwc','demo-benchmark']){
 }
 const test=await json('examples/demo-tensor/archive.json');
 const first=test.measurements[0];
+const startedMs=Date.parse(first.observed_at), latestMs=Date.parse(test.measurements.at(-1).observed_at);
+const fullRange={startedMs,latestMs,sinceMs:latestMs-6*3600000};
+const shortRun=archiveModel(test,fullRange);
+assert.deepEqual(utcBounds(shortRun,fullRange),{startValue:startedMs,endValue:latestMs});
+assert.equal(utcBounds(shortRun,{...fullRange,sinceMs:null}),null);
+assert.equal(utcBounds(shortRun,{...fullRange,sinceMs:latestMs-60000}).startValue,latestMs-60000);
+const batched=structuredClone(test);
+batched.measurements[0].datasets.progress[0].time=new Date(startedMs-90000).toISOString();
+assert.equal(utcBounds(archiveModel(batched,fullRange),fullRange).startValue,startedMs-90000);
+assert.equal(utcBounds(shortRun,{...fullRange,latestMs:startedMs}),null);
 test.measurements=[{...first,measurement_id:'a',datasets:{distribution:[]}}, {...first,measurement_id:'Z'}];
 assert.deepEqual(archiveModel(test).rows.get('distribution'),[]);
 test.measurements[0].datasets={};

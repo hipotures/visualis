@@ -25,6 +25,8 @@ const MAX_PLAUSIBLE_MB_S: f64 = 1_000_000.0;
 /// Max number of sensors/domains emitted per map to keep wire payloads bounded.
 const MAX_MAP_ENTRIES: usize = 64;
 
+type SensorValues = BTreeMap<String, f64>;
+
 /// Discovered L3 cache / CCD domain metadata stored in host inventory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct L3DomainInfo {
@@ -52,15 +54,15 @@ pub struct L3Domain {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HwSample {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ccd_util_pct: Option<BTreeMap<String, f64>>,
+    pub ccd_util_pct: Option<SensorValues>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ccd_freq_mhz: Option<BTreeMap<String, f64>>,
+    pub ccd_freq_mhz: Option<SensorValues>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ccd_l3_used_mib: Option<BTreeMap<String, f64>>,
+    pub ccd_l3_used_mib: Option<SensorValues>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ccd_mbm_mb_s: Option<BTreeMap<String, f64>>,
+    pub ccd_mbm_mb_s: Option<SensorValues>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cpu_temp_c: Option<BTreeMap<String, f64>>,
+    pub cpu_temp_c: Option<SensorValues>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pkg_watt: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -260,7 +262,7 @@ pub fn parse_cache_size_kib(text: &str) -> Option<u64> {
 }
 
 fn format_l3_size(kib: u64) -> String {
-    if kib >= 1024 && kib % 1024 == 0 {
+    if kib >= 1024 && kib.is_multiple_of(1024) {
         format!("{} MiB", kib / 1024)
     } else if kib >= 1024 {
         format!("{:.1} MiB", kib as f64 / 1024.0)
@@ -438,7 +440,7 @@ pub fn compute_ccd_util(
     domains: &[L3Domain],
     prev: &BTreeMap<usize, CpuStatTicks>,
     cur: &BTreeMap<usize, CpuStatTicks>,
-) -> Option<BTreeMap<String, f64>> {
+) -> Option<SensorValues> {
     let mut out = BTreeMap::new();
     for dom in domains {
         let mut total_delta = 0u64;
@@ -471,7 +473,7 @@ pub fn compute_ccd_util(
 }
 
 /// Read effective frequency (MHz) per CCD across unique physical cores.
-pub fn read_ccd_freq_mhz(sys_cpu_root: &Path, domains: &[L3Domain]) -> Option<BTreeMap<String, f64>> {
+pub fn read_ccd_freq_mhz(sys_cpu_root: &Path, domains: &[L3Domain]) -> Option<SensorValues> {
     let mut out = BTreeMap::new();
     for dom in domains {
         let mut sum_mhz = 0.0f64;
@@ -522,7 +524,7 @@ pub fn normalize_sensor_key(label: &str) -> Option<String> {
 }
 
 /// Parse all `temp*_label` / `temp*_input` pairs inside a single hwmon directory.
-pub fn parse_hwmon_temps(hwmon_dir: &Path, driver: &str) -> Option<BTreeMap<String, f64>> {
+pub fn parse_hwmon_temps(hwmon_dir: &Path, driver: &str) -> Option<SensorValues> {
     let entries = fs::read_dir(hwmon_dir).ok()?;
     let mut indices = Vec::new();
     for entry in entries.flatten() {
@@ -584,7 +586,7 @@ pub fn parse_hwmon_temps(hwmon_dir: &Path, driver: &str) -> Option<BTreeMap<Stri
 
 /// Scan `sys_hwmon_root` (e.g. `/sys/class/hwmon`) for `k10temp`, falling back to
 /// `zenpower` then `coretemp`, and read paired temperature sensors in °C.
-pub fn read_cpu_temps(sys_hwmon_root: &Path) -> Option<BTreeMap<String, f64>> {
+pub fn read_cpu_temps(sys_hwmon_root: &Path) -> Option<SensorValues> {
     let entries = fs::read_dir(sys_hwmon_root).ok()?;
     let mut candidates: Vec<(u8, String, PathBuf)> = Vec::new();
     for entry in entries.flatten() {
@@ -727,7 +729,7 @@ fn sample_resctrl(
     domains: &[L3Domain],
     prev_mbm: &mut BTreeMap<String, MbmReading>,
     now: Instant,
-) -> (Option<BTreeMap<String, f64>>, Option<BTreeMap<String, f64>>) {
+) -> (Option<SensorValues>, Option<SensorValues>) {
     let Ok(entries) = fs::read_dir(mon_data_root) else {
         return (None, None);
     };
