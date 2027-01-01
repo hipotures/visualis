@@ -20,6 +20,11 @@ characters. The demo replaces the token before the app constructs the request.
 The worker never connects to entered URLs. Changes last only in worker memory
 for this tab and reset on reload or worker shutdown. Archives remain read-only.
 
+The demo includes example tags. Try `tag:sw4` in Sessions or
+`tag:gpu 5x5x5` in Experiments. Click a tag to filter by it, or use the
+plus button in a row to add and remove tags. Changes stay in the current
+tab and reset with the other demo edits.
+
 ## Data
 
 The three sessions group 15 completed searches from

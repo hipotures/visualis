@@ -1,5 +1,6 @@
 //! Shared static assets, private-network operator API, and HomeStack health.
 mod session;
+mod tags;
 use crate::App;
 use anyhow::Result;
 use axum::{
@@ -26,6 +27,7 @@ static UI_REVISION: LazyLock<String> = LazyLock::new(|| {
     LIVE_HTML.hash(&mut revision);
     for asset in [
         include_bytes!("../../../web/live/app.js").as_slice(),
+        include_bytes!("../../../web/live/lists.js").as_slice(),
         include_bytes!("../../../web/assets/shell.js").as_slice(),
         include_bytes!("../../../web/assets/shell.css").as_slice(),
         FAVICON,
@@ -195,6 +197,10 @@ async fn experiments(State(a): State<App>) -> Api {
                 d.payload->'session' AS session,
                 d.payload->'run' AS run,
                 d.payload->'continuation' AS continuation,
+                (SELECT json_group_array(tag ORDER BY tag) FROM record_tags
+                 WHERE kind='experiment' AND record_id=d.experiment_id) AS tags,
+                (SELECT json_group_array(tag ORDER BY tag) FROM record_tags
+                 WHERE kind='session' AND record_id=json_extract(d.payload,'$.session.id')) AS session_tags,
                 EXISTS(SELECT 1 FROM archived_experiments x WHERE x.experiment_id=d.experiment_id) AS archived,
                 (SELECT m.payload->'datasets'->s.dataset
                  FROM snapshots s JOIN measurements m ON m.experiment_id=s.experiment_id AND m.id=s.id
@@ -270,6 +276,7 @@ async fn experiments(State(a): State<App>) -> Api {
             "title":r.get::<String,_>("title"),"description":r.get::<Option<String>,_>("description"),"count":r.get::<i64,_>("count"),
             "session":json_field("session")?, "run":json_field("run")?, "archived":r.get::<i64,_>("archived")!=0,
             "continuation":json_field("continuation")?,
+            "tags":json_field("tags")?, "session_tags":json_field("session_tags")?,
             "trial_identity":json_field("trial_identity")?,
             "trial_summary":json_field("trial_summary")?,
             "rank_progress":json_field("rank_progress")?,
@@ -309,7 +316,7 @@ async fn change_history(a: App, id: String, session: bool, archive: Option<bool>
     if !visualis_protocol::valid_id(&id) { return Err(bad("invalid ID")); }
     let mut tx = a.db.begin_with("BEGIN IMMEDIATE").await?;
     let ids = if session {
-        sqlx::query_scalar::<_, String>("SELECT DISTINCT experiment_id FROM definitions WHERE payload->>'$.session.id'=?")
+        sqlx::query_scalar::<_, String>("SELECT DISTINCT experiment_id FROM definitions WHERE json_extract(payload,'$.session.id')=?")
             .bind(&id).fetch_all(&mut *tx).await?
     } else {
         sqlx::query_scalar::<_, String>("SELECT DISTINCT experiment_id FROM definitions WHERE experiment_id=?")
@@ -319,6 +326,16 @@ async fn change_history(a: App, id: String, session: bool, archive: Option<bool>
     if !session && archive.is_none() && crate::collector::has_successor(&mut tx, &id).await? {
         return Err(ApiError(StatusCode::CONFLICT, "Remove later continuations first".into()));
     }
+    let session_id = if archive.is_some() {
+        None
+    } else if session {
+        Some(id)
+    } else {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT json_extract(payload,'$.session.id') FROM definitions WHERE experiment_id=? LIMIT 1",
+        )
+        .bind(&id).fetch_one(&mut *tx).await?
+    };
     for exp in &ids {
         if let Some(archived) = archive {
             let sql = if archived { "INSERT OR IGNORE INTO archived_experiments VALUES(?)" }
@@ -331,6 +348,7 @@ async fn change_history(a: App, id: String, session: bool, archive: Option<bool>
         sqlx::query("INSERT OR IGNORE INTO deleted_experiments VALUES(?)")
             .bind(exp).execute(&mut *tx).await?;
         for sql in [
+            "DELETE FROM record_tags WHERE kind='experiment' AND record_id=?",
             "DELETE FROM archived_experiments WHERE experiment_id=?",
             "DELETE FROM snapshots WHERE experiment_id=?",
             "DELETE FROM history WHERE experiment_id=?",
@@ -339,6 +357,12 @@ async fn change_history(a: App, id: String, session: bool, archive: Option<bool>
         ] {
             sqlx::query(sql).bind(exp).execute(&mut *tx).await?;
         }
+    }
+    // Removing the final member also removes the session from the workspace.
+    if let Some(sid) = session_id {
+        sqlx::query("DELETE FROM record_tags WHERE kind='session' AND record_id=? AND NOT EXISTS
+            (SELECT 1 FROM definitions WHERE json_extract(payload,'$.session.id')=?)")
+            .bind(&sid).bind(&sid).execute(&mut *tx).await?;
     }
     tx.commit().await?;
     Ok(Json(match archive { Some(archived) => json!({"archived":archived,"ids":ids}), None => json!({"deleted":ids}) }))
@@ -754,6 +778,12 @@ async fn live_js() -> Response {
         "text/javascript; charset=utf-8",
     )
 }
+async fn lists_js() -> Response {
+    asset(
+        include_bytes!("../../../web/live/lists.js"),
+        "text/javascript; charset=utf-8",
+    )
+}
 async fn favicon() -> Response {
     asset(FAVICON, "image/svg+xml")
 }
@@ -922,6 +952,7 @@ pub async fn router(a: App) -> Result<Router> {
     let api = Router::new()
         .route("/", get(home))
         .route("/live/app.js", get(live_js))
+        .route("/live/lists.js", get(lists_js))
         .route("/assets/favicon.svg", get(favicon))
         .route("/assets/logo.svg", get(logo))
         .route("/assets/shell.js", get(shell_js))
@@ -943,6 +974,8 @@ pub async fn router(a: App) -> Result<Router> {
         .route("/api/v1/experiments", get(experiments))
         .route("/api/v1/experiments/{id}", delete(delete_experiment).patch(archive_experiment))
         .route("/api/v1/sessions/{id}", delete(delete_session).patch(archive_session))
+        .route("/api/v1/experiments/{id}/tags/{tag}", delete(tags::experiment).put(tags::experiment))
+        .route("/api/v1/sessions/{id}/tags/{tag}", delete(tags::session).put(tags::session))
         .route("/api/v1/maintenance", get(maintenance_stats))
         .route("/api/v1/maintenance/vacuum", post(vacuum))
         .route("/api/v1/rank-catalog", get(rank_catalog))

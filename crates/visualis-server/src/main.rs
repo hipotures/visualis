@@ -100,6 +100,13 @@ async fn open_db(dir: &std::path::Path) -> Result<SqlitePool> {
         .execute(&mut *tx).await?;
     sqlx::query("CREATE TABLE IF NOT EXISTS archived_experiments (experiment_id TEXT PRIMARY KEY)")
         .execute(&mut *tx).await?;
+    sqlx::query("CREATE TABLE IF NOT EXISTS record_tags (
+            kind TEXT NOT NULL, record_id TEXT NOT NULL, tag TEXT NOT NULL,
+            PRIMARY KEY(kind,record_id,tag)
+        ) WITHOUT ROWID")
+        .execute(&mut *tx).await?;
+    sqlx::query("CREATE INDEX IF NOT EXISTS definition_session ON definitions(json_extract(payload,'$.session.id'))")
+        .execute(&mut *tx).await?;
     sqlx::query("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         .execute(&mut *tx).await?;
     tx.commit().await?;

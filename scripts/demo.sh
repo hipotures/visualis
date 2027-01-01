@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 site=${1:-_site}
 mkdir -p "$site/live" "$site/web/gallery"
 cp -R web/{assets,renderer,vendor} protocol "$site/"
-cp web/live/app.js "$site/live/"
+cp web/live/{app,lists}.js "$site/live/"
 cp demo/{register,service-worker}.js "$site/"
 sed -e '/name="visualis-ui-revision"/d' \
     -e 's|src="./live/app.js"|src="./register.js"|' \

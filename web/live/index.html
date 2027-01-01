@@ -82,7 +82,31 @@
 .visualis-empty p {max-width:48ch;color:var(--tm-text-2);margin:0;line-height:1.6}
 .visualis-section-head {display:flex;align-items:center;justify-content:space-between;gap:var(--tm-space-3);flex-wrap:wrap}
 .visualis-section-head h2 {margin:0;font-size:var(--tm-text-lg)}
-.visualis-search {width:min(100%,22rem)}
+.visualis-records {container-type:inline-size}
+.visualis-records .tm-toolbar .tm-input-group {flex:1;min-width:9rem}
+.visualis-records .tm-toolbar .tm-select {width:auto;max-width:min(35%,16rem)}
+.visualis-records .tm-region__title {margin:0}
+.visualis-records .tm-region__head {justify-content:flex-start;column-gap:var(--tm-space-3)}
+.visualis-expand {margin-inline-start:auto}
+.visualis-records tbody tr {cursor:pointer}
+.visualis-records .tm-cell-primary .tm-link {font-weight:var(--tm-weight-semibold);text-decoration:none;color:var(--tm-link)}
+.visualis-records .tm-cell-primary .tm-link:hover {text-decoration:underline}
+.visualis-tags {display:flex;align-items:center;gap:var(--tm-space-1);flex-wrap:wrap}
+.visualis-records .visualis-tags {width:max-content;max-width:14rem}
+.visualis-tags .tm-chip {max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.visualis-tags .tm-chip--toggle[aria-pressed=false] {border:1px solid var(--tm-line-2)}
+#tag-editor .tm-dialog__body {display:grid;gap:var(--tm-space-3);overflow-wrap:anywhere}
+#tag-editor .tm-dialog__title {margin:0}
+#tag-editor .tm-input-group {flex:1;min-width:9rem}
+#tag-editor .tm-field__error:empty,#tag-editor .visualis-tags:empty {display:none}
+#panel-zoom {--tm-dialog-w:94vw;max-height:92dvh;overflow:auto;overscroll-behavior:contain}
+#panel-zoom > section {border:0;min-width:0}
+#panel-zoom .tm-region__head {position:sticky;top:0;z-index:2}
+body:has(#panel-zoom[open]) {overflow:hidden}
+@container (max-width:29rem){
+  .visualis-records .tm-toolbar .tm-input-group {flex-basis:100%}
+  .visualis-records .tm-toolbar .tm-select {flex:1;min-width:0;max-width:100%}
+}
 .visualis-source-layout {display:grid;grid-template-columns:minmax(0,1fr);gap:var(--tm-space-4);align-items:start}
 .visualis-source-layout:has(#source-editor:not([hidden])) {grid-template-columns:minmax(0,1fr) minmax(17rem,25rem)}
 #source-form {display:grid;gap:var(--tm-space-4)}
@@ -104,18 +128,43 @@
 .visualis-timestamp,.visualis-tensor-name {white-space:nowrap}
 .visualis-tensor-name {font-family:var(--tm-font-mono)}
 .visualis-session-controls {display:flex;align-items:center;gap:var(--tm-space-3);flex-wrap:wrap;margin-bottom:var(--tm-space-3)}
-.visualis-session-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--tm-space-4);align-items:start}
-.visualis-session-layout .tm-panel {min-width:0}
-.visualis-session-toolbar {display:flex;gap:var(--tm-space-2);padding:var(--tm-space-2) var(--tm-panel-pad);flex-wrap:wrap}
-.visualis-session-toolbar input {flex:1;min-width:9rem;width:auto}
-.visualis-session-toolbar select {width:auto;max-width:100%}
-.visualis-session-list td:first-child {max-width:22rem}
+.visualis-session-layout {display:grid;grid-template-columns:minmax(min(61%,42rem),1fr) minmax(0,1fr);gap:var(--tm-space-4);align-items:start}
+.visualis-session-layout > * {min-width:0}
+.visualis-session-layout .visualis-tags {max-width:9rem}
+.visualis-session-list td:first-child {min-width:7rem;max-width:22rem}
 .visualis-session-list td:first-child button {white-space:normal;text-align:left;overflow-wrap:anywhere}
-.visualis-session-list tbody tr {cursor:pointer}
 .visualis-session-list td:first-child button {appearance:none;border:0;background:transparent;padding:0}
-.visualis-session-list tr[aria-selected="true"] {background:var(--tm-select-bg)}
-#session-detail-title {overflow-wrap:anywhere}
-@media(max-width:1050px){.visualis-session-layout {grid-template-columns:minmax(0,1fr)}}
+#session-detail-panel .tm-region__head {gap:var(--tm-space-2)}
+#session-detail-title {flex:1 1 7rem;margin:0;overflow-wrap:anywhere}
+@media(min-width:640px){
+  #experiment-table-wrap .visualis-experiment-actions {position:sticky;right:0;border-left:1px solid var(--tm-line-2)}
+  #experiment-list tr:not(:hover) .visualis-experiment-actions {background:var(--tm-surface)}
+  .visualis-records .tm-table {--tm-cell-pad-x:var(--tm-space-2)}
+  @container (max-width:44rem){
+    .visualis-session-list .tm-table {--tm-cell-pad-x:var(--tm-space-1-5)}
+    .visualis-session-list .visualis-tags {max-width:7.5rem}
+  }
+  @container (max-width:37.5rem){
+    .visualis-session-list .tm-table {--tm-cell-pad-x:var(--tm-space-1)}
+    .visualis-session-list .visualis-tags {max-width:6rem}
+  }
+}
+@container (max-width:24rem){
+  .visualis-records .tm-region__head {gap:var(--tm-space-1);padding-inline:var(--tm-space-2)}
+}
+@media(max-width:1199px){.visualis-session-layout {grid-template-columns:minmax(0,1fr)}}
+@media(max-width:639px){
+  .visualis-records .tm-table--stack td {min-width:0;max-width:none;white-space:normal;overflow-wrap:anywhere}
+  .visualis-records .tm-table--stack td:first-child {min-width:0;max-width:100%}
+  .visualis-records .tm-table--stack .visualis-experiment-actions {width:100%;gap:var(--tm-space-1);align-items:center}
+  .visualis-records .visualis-experiment-actions > :first-child {margin-inline-start:auto}
+  .visualis-records .visualis-tags {justify-content:flex-end;min-width:0;max-width:100%}
+  .visualis-records .visualis-archive-label > * {max-width:100%}
+  .visualis-records .tm-table--stack td:not(.tm-cell-primary) > div {min-width:0}
+  .visualis-records .tm-pagination__info {flex-basis:100%}
+  .visualis-records .tm-pagination {justify-content:center}
+  .visualis-records .tm-pagination__page {padding-inline:var(--tm-space-1)}
+}
 /* Column banding follows tensor columns through the header, references and results. */
 .visualis-session-matrix {overflow:auto;width:max-content;max-width:100%;margin-bottom:var(--tm-space-4)}
 .visualis-session-matrix table {width:max-content;min-width:0}
@@ -232,28 +281,70 @@
     <section id="page-sessions" aria-labelledby="sessions-title" hidden>
       <header class="tm-page-head visualis-page-head"><div class="tm-page-head__text"><h1 class="tm-page-title" id="sessions-title">Sessions</h1><p class="tm-subtitle">Research sessions group experiments. Compare verified results across subjects and algorithms; open a trial for its detailed dashboard.</p></div></header>
       <div class="visualis-session-layout">
-        <section class="tm-panel">
-          <div class="tm-panel__head visualis-section-head"><h2>Sessions <span id="session-count" class="tm-meta"></span></h2></div>
-          <div class="visualis-session-toolbar">
-            <input id="session-search" type="search" class="tm-input" placeholder="Search sessions" aria-label="Search sessions">
-            <select id="session-status" class="tm-select" aria-label="Session status"><option value="">All statuses</option><option>Active</option><option>Completed</option><option>Idle</option><option>Archived</option><option>Partially archived</option></select>
+        <section class="tm-region visualis-records" id="session-panel" aria-labelledby="session-list-title">
+          <header class="tm-region__head">
+            <h2 class="tm-region__title" id="session-list-title">Sessions</h2>
+            <span id="session-count" class="tm-panel__meta" role="status"></span>
+            <button type="button" class="tm-btn tm-btn--ghost tm-btn--sm" id="session-reset" hidden>Clear filters</button>
+          </header>
+          <div class="tm-toolbar" role="search" aria-label="Filter sessions">
+            <div class="tm-input-group">
+              <span class="tm-affix" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></span>
+              <input id="session-search" type="search" class="tm-input" placeholder="Search…" aria-label="Search sessions" title="Search sessions, groups and experiments. Use tag:name for an exact tag.">
+            </div>
+            <!-- Keep native pickers in both lists. A fallback menu appended to body would be inert in the zoom dialog. -->
+            <select id="session-status" class="tm-select" data-tm-enhanced aria-label="Session status"><option value="">All statuses</option></select>
+            <select id="session-tag" class="tm-select" data-tm-enhanced aria-label="Session tag"><option value="">All tags</option></select>
           </div>
-          <div id="session-table-wrap" class="visualis-table visualis-session-list"><table class="tm-table"><thead><tr><th data-sort="session">Session</th><th data-sort="status">Status</th><th data-sort="started" title="Date of the first observation in the session">Date</th><th data-sort="experiments" class="tm-col-num">Experiments</th><th data-sort="count" id="session-measurements-heading" class="tm-col-num" hidden>Measurements</th><th data-sort="bytes" id="session-bytes-heading" class="tm-col-num" hidden>MiB</th><th class="visualis-experiment-actions">Actions</th></tr></thead><tbody id="session-list"></tbody></table></div>
+          <div id="session-table-wrap" class="tm-table-wrap tm-table-wrap--flush visualis-table visualis-session-list">
+            <table class="tm-table tm-table--stack"><thead><tr>
+              <th data-sort="session">Session</th><th data-sort="status">Status</th>
+              <th data-sort="started" title="Date of the first observation in the session">Date</th>
+              <th data-sort="experiments" class="tm-col-num">Experiments</th><th>Tags</th>
+              <th data-sort="count" id="session-measurements-heading" class="tm-col-num" hidden>Measurements</th>
+              <th data-sort="bytes" id="session-bytes-heading" class="tm-col-num" hidden>MiB</th>
+              <th class="visualis-experiment-actions">Actions</th>
+            </tr></thead><tbody id="session-list"></tbody></table>
+          </div>
           <nav id="session-pagination" class="tm-pagination visualis-list-pagination" aria-label="Session pages" hidden></nav>
-          <p id="session-empty" class="tm-panel__body tm-meta" hidden>No matching sessions.</p>
+          <div id="session-empty" class="tm-state" hidden>No matching sessions.</div>
         </section>
-        <section class="tm-panel" id="session-detail-panel" hidden>
-          <div class="tm-panel__head visualis-section-head"><h2 id="session-detail-title"></h2><button class="tm-btn" type="button" id="session-export" disabled><svg class="tm-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8.5M4.5 7L8 10.5 11.5 7M2.5 13.5h11"/></svg> Export summary</button></div>
+        <section class="tm-region" id="session-detail-panel" aria-labelledby="session-detail-title" hidden>
+          <header class="tm-region__head"><button id="back-sessions" type="button" class="tm-btn tm-btn--ghost tm-btn--sm" hidden>Back to sessions</button><h2 class="tm-region__title" id="session-detail-title"></h2><button class="tm-btn" type="button" id="session-export" disabled><svg class="tm-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8.5M4.5 7L8 10.5 11.5 7M2.5 13.5h11"/></svg> Export summary</button></header>
           <div id="session-detail" class="tm-panel__body"></div>
         </section>
       </div>
     </section>
     <section id="page-experiments" aria-labelledby="experiments-title" hidden>
       <header class="tm-page-head visualis-page-head"><div class="tm-page-head__text"><h1 class="tm-page-title" id="experiments-title">Experiments</h1><p class="tm-subtitle">Browse collected experiments and open their dashboards. Archived results remain available when a source is removed.</p></div></header>
-      <section class="tm-panel"><div class="tm-panel__head visualis-section-head"><h2>Experiment archive <span id="experiment-count" class="tm-meta"></span></h2><input id="experiment-search" type="search" class="tm-input visualis-search" placeholder="Search experiments" aria-label="Search experiments"></div>
-      <div id="experiment-table-wrap" class="visualis-table" hidden><table class="tm-table"><thead><tr><th data-sort="title">Experiment</th><th data-sort="session">Session</th><th data-sort="tensor">Tensor</th><th data-sort="result" class="tm-col-num" title="Best rank of the first displayed result">Result</th><th data-sort="target" class="tm-col-num">Target</th><th data-sort="delta" class="tm-col-num" title="Difference from the historical reference in the indicated ring">Δref</th><th data-sort="status">Last reported status</th><th data-sort="count" class="tm-col-num">Measurements</th><th data-sort="started">First observation</th><th data-sort="latest">Last observation</th><th data-sort="version">Definition</th><th data-sort="bytes" id="maintenance-bytes-heading" class="tm-col-num" title="Stored JSON payload size, excluding database overhead" hidden>MiB</th><th class="visualis-experiment-actions"><span class="tm-meta">Actions</span></th></tr></thead><tbody id="experiment-list"></tbody></table></div>
+      <section class="tm-region visualis-records" id="experiment-panel" aria-labelledby="experiment-list-title">
+        <header class="tm-region__head">
+          <h2 class="tm-region__title" id="experiment-list-title">Experiments</h2>
+          <span id="experiment-count" class="tm-panel__meta" role="status"></span>
+          <button type="button" class="tm-btn tm-btn--ghost tm-btn--sm" id="experiment-reset" hidden>Clear filters</button>
+        </header>
+        <div class="tm-toolbar" role="search" aria-label="Filter experiments">
+          <div class="tm-input-group">
+            <span class="tm-affix" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></span>
+            <input id="experiment-search" type="search" class="tm-input" placeholder="Search…" aria-label="Search experiments" title="Search names, IDs, sessions, descriptions and tensors. Use tag:name for an exact tag.">
+          </div>
+          <select id="experiment-status" class="tm-select" data-tm-enhanced aria-label="Experiment status"><option value="">All statuses</option></select>
+          <select id="experiment-tag" class="tm-select" data-tm-enhanced aria-label="Experiment tag"><option value="">All tags</option></select>
+        </div>
+        <div id="experiment-table-wrap" class="tm-table-wrap tm-table-wrap--flush visualis-table" hidden>
+          <table class="tm-table tm-table--stack"><thead><tr>
+            <th data-sort="title">Experiment</th><th data-sort="session">Session</th>
+            <th data-sort="status" title="Last reported status">Status</th><th>Tags</th>
+            <th data-sort="tensor">Tensor</th><th data-sort="result" class="tm-col-num" title="Best rank of the first displayed result">Result</th>
+            <th data-sort="target" class="tm-col-num">Target</th><th data-sort="delta" class="tm-col-num" title="Difference from the historical reference in the indicated ring">Δref</th>
+            <th data-sort="count" class="tm-col-num">Measurements</th><th data-sort="started">First observation</th>
+            <th data-sort="latest">Last observation</th><th data-sort="version">Definition</th>
+            <th data-sort="bytes" id="maintenance-bytes-heading" class="tm-col-num" title="Stored JSON payload size, excluding database overhead" hidden>MiB</th>
+            <th class="visualis-experiment-actions">Actions</th>
+          </tr></thead><tbody id="experiment-list"></tbody></table>
+        </div>
       <nav id="experiment-pagination" class="tm-pagination visualis-list-pagination" aria-label="Experiment pages" hidden></nav>
-      <div id="experiment-empty" class="visualis-empty" hidden><h2 id="experiment-empty-title">No experiments yet</h2><p id="experiment-empty-note">Collected definitions and measurements will appear here.</p><a class="tm-btn" href="#sources">View sources</a></div>
+      <div id="experiment-empty" class="tm-state" hidden><h2 id="experiment-empty-title" class="tm-state__title">No experiments yet</h2><p id="experiment-empty-note">Collected definitions and measurements will appear here.</p><a id="experiment-empty-sources" class="tm-btn" href="#sources">View sources</a></div>
       </section>
     </section>
     <section id="page-sources" aria-labelledby="sources-title" hidden>
@@ -272,6 +363,22 @@
     </section>
   </main>
 </div>
+<dialog id="panel-zoom" class="tm-dialog"></dialog>
+<dialog id="tag-editor" class="tm-dialog" aria-labelledby="tag-title">
+  <header class="tm-dialog__head"><h2 class="tm-dialog__title" id="tag-title"></h2></header>
+  <div class="tm-dialog__body">
+    <strong id="tag-record"></strong>
+    <div id="tag-list" class="visualis-tags"></div>
+    <form class="visualis-controls" id="tag-form">
+      <div class="tm-input-group"><input class="tm-input" id="tag-name" placeholder="Tag name" aria-label="Tag name" aria-describedby="tag-hint" maxlength="32" autocomplete="off" required autofocus></div>
+      <button id="tag-add" class="tm-btn tm-btn--primary" type="submit">Add tag</button>
+    </form>
+    <small id="tag-hint" class="tm-field__hint">Use up to 32 letters (a–z), digits, underscores or hyphens.</small>
+    <div id="tag-inherited" hidden></div>
+    <div id="tag-error" class="tm-field__error" role="alert"></div>
+  </div>
+  <form method="dialog" class="tm-dialog__foot"><button class="tm-btn" id="tag-done">Done</button></form>
+</dialog>
 <script src="./assets/shell.js"></script>
 <script type="module" src="./live/app.js"></script>
 </body></html>

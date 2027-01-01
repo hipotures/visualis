@@ -59,6 +59,7 @@ curl -fsS --max-time 3 -D "$work/response.headers" -o /dev/null "$server_url/api
 tr -d '\r' < "$work/response.headers" | grep -Fx "x-visualis-ui-revision: $revision"
 curl -fsS "$server_url/" > "$work/home.html"
 grep -q 'data-shell="live"' "$work/home.html"
+curl -fsS "$server_url/live/lists.js" | cmp - web/live/lists.js
 curl -fsS "$server_url/assets/shell.js" > "$work/shell.js"
 grep -q 'visualis-brand-icon' "$work/shell.js"
 curl -fsS "$server_url/assets/shell.css" > "$work/shell.css"
@@ -90,9 +91,11 @@ server_json DELETE "sources/$source_id" '{}' | jq -e .ok
 server_get "archives/$exp" | jq -e '.measurements|length==1'
 server_get settings | jq -e '.poll_seconds==1'
 server_json PATCH settings '{"poll_seconds":10}' | jq -e '.poll_seconds==10'
+server_json PUT "experiments/$exp/tags/review" '{}' | jq -e '.tags==["review"]'
 kill "$server_pid"; wait "$server_pid"; server_pid=""
 start_server
 server_get "archives/$exp" | jq -e '.measurements|length==1'
+server_get experiments | jq -e '.experiments[0].tags==["review"] and .experiments[0].session_tags==[]'
 server_get settings | jq -e '.poll_seconds==10'
 curl -fsS "$server_url/.well-known/homestack/status" | jq -e '.schema==3 and .status=="pass" and .process_rss_bytes>0'
 echo "PASS: immutable reads, durable ACK, deduplication, conflict retention, source removal, restart, HomeStack status"

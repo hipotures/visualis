@@ -1,5 +1,6 @@
 import {renderArchive,clearArchive,resetChartZoom,formatTime,sortedRows,readTableSort,bindSortHeaders} from '../renderer/renderer.js';
 import {confirmDialog,validateInline,toast,setFieldError} from '../vendor/the-mechanics/the-mechanics.js';
+import {createList,setupPanelZoom} from './lists.js';
 
 const $ = id => document.getElementById(id);
 const form = $('source-form'), select = $('experiments'), dashboard = $('dashboard');
@@ -347,12 +348,29 @@ function groupSessions(items) {
   const sessions=new Map();
   for(const item of items){
     const s=item.session;if(!s?.id||!s.group_id)continue;
-    if(!sessions.has(s.id))sessions.set(s.id,{id:s.id,title:s.title,groups:new Map(),items:[]});
+    if(!sessions.has(s.id))sessions.set(s.id,{id:s.id,title:s.title,tags:item.session_tags||[],groups:new Map(),items:[]});
     const session=sessions.get(s.id);
     if(!session.groups.has(s.group_id))session.groups.set(s.group_id,{title:s.group_title,items:[]});
     session.groups.get(s.group_id).items.push(item);session.items.push(item);
   }
   return [...sessions.values()];
+}
+function experimentStatus(item){
+  if(item.archived)return 'Archived';
+  if(item.latest==null)return 'Waiting';
+  return statuses[item.status]||'Unknown';
+}
+function experimentFields(item){
+  return (item.parts||[item]).flatMap(run=>{
+    const s=run.session;
+    const policies=(run.trial_identity||[]).flatMap(identity=>
+      String(identity.policies||'').split(',').map(p=>algorithmName(p.trim(),identity)));
+    return [run.id,run.title,run.description,tensorName(run),run.run?.work_id,
+      s?.id,s?.title,s?.group_id,s?.group_title,...policies,...rankRows(run).map(r=>r.policy)];
+  });
+}
+function sessionFields(session){
+  return [session.title,session.id,...session.items.flatMap(experimentFields)];
 }
 function rankRows(item) {
   if(!Array.isArray(item.trial_summary))return [];
@@ -559,6 +577,8 @@ function showPage() {
   const next = pages.includes(page) ? page : 'dashboard';
   const pin = page==='dashboard'&&run&&/^[a-zA-Z0-9_-]{1,80}$/.test(run)?run:'';
   if (currentPage === next && pinnedRun===pin) return;
+  if($('panel-zoom').open)$('panel-zoom').close();
+  if($('tag-editor').open)$('tag-editor').close();
   pinnedRun=pin;
   setFollowing(followPreference);
   currentPage = next;
@@ -711,13 +731,14 @@ function activeListSort(kind){
     return kind==='session'?{key:null,direction:'ascending'}:activitySort;
   return sort;
 }
-function renderSessionList(sessions){
+function renderSessionList(sessions,total){
   $('session-measurements-heading').hidden=!maintenance;
   $('session-bytes-heading').hidden=!maintenance;
   const {page,size}=listPages.session;
   const start=(page-1)*size;
   const rows=sessions.slice(start,start+size).map(session=>{
-    const row=el('tr',''),name=el('td','');
+    const row=el('tr',''),name=el('td','','tm-cell-primary');
+    row.dataset.id=session.id;
     row.setAttribute('aria-selected',String(session.id===selectedSession));
     const button=el('button',session.title,'tm-link');
     button.type='button';
@@ -725,6 +746,8 @@ function renderSessionList(sessions){
       selectedSession=session.id;
       try{localStorage.setItem('visualis-selected-session',selectedSession);}catch{}
       renderSessions();
+      if($('panel-zoom').open)zoom.show('session-detail-panel');
+      else if(matchMedia('(max-width:1199px)').matches)$('session-detail-panel').scrollIntoView({block:'start'});
     };
     button.onclick=choose;
     row.onclick=event=>{if(!event.target.closest('button'))choose();};
@@ -734,7 +757,7 @@ function renderSessionList(sessions){
     status.append(el('span',state,'tm-badge tm-badge--'+(['Active','Completed'].includes(state)?'success':'pending')));
     const controls=el('td','','visualis-experiment-actions');
     controls.append(archiveToggle('session',session));
-    row.append(name,status,sessionDateCell(session),el('td',number.format(session.items.length),'tm-num'));
+    row.append(name,status,sessionDateCell(session),el('td',number.format(session.items.length),'tm-num'),lists.session.tagCell(session));
     if(maintenance){
       const bytes=sessionBytes(session);
       row.append(el('td',number.format(sessionRuns(session).reduce((sum,item)=>sum+item.count,0)),'tm-num'),el('td',mib(bytes),'tm-num'));
@@ -742,24 +765,24 @@ function renderSessionList(sessions){
     }
     row.append(controls);return row;
   });
-  $('session-list').replaceChildren(...rows);
-  $('session-table-wrap').hidden=!sessions.length;
+  lists.session.show(rows,sessions.length,total);
   renderPagination('session',sessions.length,renderSessions);
 }
 function renderSessions(){
-  const all=groupSessions(experimentItems), query=$('session-search').value.trim().toLowerCase(), status=$('session-status').value;
-  const sessions=sortedRows(all.filter(s=>(s.title+' '+s.id).toLowerCase().includes(query)&&(!status||sessionStatus(s)===status)),activeListSort('session'),sessionSortValue);
+  const all=groupSessions(experimentItems);
+  const sessions=sortedRows(lists.session.filter(all,sessionStatus,sessionFields),activeListSort('session'),sessionSortValue);
   const pagination=listPages.session;
   pagination.page=Math.min(pagination.page,Math.max(1,Math.ceil(sessions.length/pagination.size)));
   const selectedIndex=sessions.findIndex(s=>s.id===selectedSession);
   if(selectedIndex<0){if(loaded||sessions.length)selectedSession=sessions[(pagination.page-1)*pagination.size]?.id||'';}
   else pagination.page=Math.floor(selectedIndex/pagination.size)+1;
   if(selectedSession&&loaded){try{localStorage.setItem('visualis-selected-session',selectedSession);}catch{}}
-  $('session-count').textContent=number.format(sessions.length)+' / '+number.format(all.length);
   $('session-export').disabled=!selectedSession;
   $('session-empty').hidden=!!sessions.length;
+  $('session-empty').textContent=all.length?'No matching sessions.':'No sessions yet.';
   $('session-detail-panel').hidden=!selectedSession;
-  renderSessionList(sessions);
+  renderSessionList(sessions,all.length);
+  if(!selectedSession&&$('panel-zoom').contains($('session-detail-panel')))zoom.show('session-panel');
   const root=$('session-detail');root.replaceChildren();
   const session=sessions.find(s=>s.id===selectedSession);if(!session)return;
   $('session-detail-title').textContent=session.title;
@@ -893,25 +916,26 @@ function dashboardAction(id){return iconAction('Open dashboard',()=>openExperime
 function archiveAction(id){return iconAction('Download this run only',()=>downloadArchive(id),'M8 2v8.5M4.5 7L8 10.5 11.5 7M2.5 13.5h11');}
 function renderExperiments() {
   $('maintenance-bytes-heading').hidden=!maintenance;
-  const query = $('experiment-search').value.trim().toLowerCase();
-  const items = sortExperiments(experimentItems.filter(e => (e.parts||[e]).some(p=>
-    [p.title,tensorName(p),p.description,p.session?.title,p.session?.group_title,p.id].join(' ').toLowerCase().includes(query)
-  )),activeListSort('experiment'));
-  $('experiment-count').textContent = number.format(items.length) + ' / ' + number.format(experimentItems.length);
-  $('experiment-table-wrap').hidden = !items.length;
+  const items=sortExperiments(lists.experiment.filter(experimentItems,experimentStatus,experimentFields),activeListSort('experiment'));
+  const filtered=experimentItems.length>0;
   $('experiment-empty').hidden = !!items.length;
-  $('experiment-empty-title').textContent = query ? 'No matching experiments' : 'No experiments yet';
-  $('experiment-empty-note').textContent = query ? 'Try another experiment title or identifier.' : 'Collected definitions and measurements will appear here.';
+  $('experiment-empty-title').textContent = filtered ? 'No matching experiments' : 'No experiments yet';
+  $('experiment-empty-note').textContent = filtered ? 'Try a different search or clear the filters.' : 'Collected definitions and measurements will appear here.';
+  $('experiment-empty-sources').hidden=filtered;
   const pagination=listPages.experiment;
   pagination.page=Math.min(pagination.page,Math.max(1,Math.ceil(items.length/pagination.size)));
   const start=(pagination.page-1)*pagination.size;
   renderPagination('experiment',items.length,renderExperiments);
-  $('experiment-list').replaceChildren(...items.slice(start,start+pagination.size).map(e => {
+  const rows=items.slice(start,start+pagination.size).map(e => {
     const row = document.createElement('tr');
-    const title = el('td','','visualis-archive-label');
+    row.dataset.id=e.id;
+    row.onclick=event=>{if(!event.target.closest('button,a')&&!window.getSelection()?.toString())openExperiment(e.id);};
+    const title = el('td','','visualis-archive-label tm-cell-primary');
+    const link=el('a',shortTitle(e.title),'tm-link');
+    link.href='#dashboard/'+e.id;
     const id=el('span',e.id,'visualis-experiment-id');
     id.title=e.id;
-    title.append(el('strong',shortTitle(e.title)),id);
+    title.append(link,id);
     // Detailed descriptions remain on the dashboard and searchable in the archive.
     title.title=[e.title,e.description].filter(Boolean).join('\n');
     const count = el('td',number.format(e.count),'tm-num');
@@ -952,14 +976,15 @@ function renderExperiments() {
     }
     if(!ranks.length){result.textContent='—';target.textContent='—';delta.textContent='—';}
     const tensor=el('td',tensorName(e)||'—','visualis-tensor-name');
-    row.append(title,session,tensor,result,target,delta,status,count,started,latest,version);
+    row.append(title,session,status,lists.experiment.tagCell(e),tensor,result,target,delta,count,started,latest,version);
     if(maintenance){
       row.append(el('td',mib(maintenanceStats?.experiment_bytes[e.id]),'tm-num'));
       controls.append(trashAction('experiment',e));
     }
     row.append(controls);
     return row;
-  }));
+  });
+  lists.experiment.show(rows,items.length,experimentItems.length);
 }
 function renderPagination(kind,total,render){
   const target=$(kind+'-pagination');
@@ -997,7 +1022,11 @@ function fitVisiblePage(){
   if(wrap.hidden||!body.rows.length)return;
   const header=wrap.querySelector('thead');
   const rowHeight=Math.max(...Array.from(body.rows,row=>row.getBoundingClientRect().height));
-  const available=window.innerHeight-Math.max(0,header.getBoundingClientRect().bottom)-footer.getBoundingClientRect().height-24-(wrap.offsetHeight-wrap.clientHeight);
+  const dialog=$('panel-zoom');
+  if(dialog.open&&!dialog.contains(wrap))return;
+  const top=dialog.open?dialog.getBoundingClientRect().top:0;
+  const height=dialog.open?window.innerHeight*.92:window.innerHeight;
+  const available=height-Math.max(0,wrap.getBoundingClientRect().top+header.offsetHeight-top)-footer.getBoundingClientRect().height-24-(wrap.offsetHeight-wrap.clientHeight);
   if(!rowHeight)return;
   const size=Math.max(1,Math.min(100,Math.floor(available/rowHeight)));
   const pagination=listPages[kind];
@@ -1288,13 +1317,24 @@ async function refresh(force = false, selectionOnly = false) {
 
 $('maintenance-mode').checked=maintenance;
 $('maintenance-settings').hidden=!maintenance;
+const zoom=setupPanelZoom(iconAction,fitVisiblePage);
+const lists={};
+async function saveTag(kind,id,tag,method){
+  const data=await (await request(kind+'s/'+encodeURIComponent(id)+'/tags/'+encodeURIComponent(tag),method)).json();
+  await refresh();
+  return data.tags;
+}
 for(const kind of ['session','experiment']){
+  for(const th of $(kind+'-table-wrap').querySelectorAll('thead th'))th.dataset.label=th.textContent;
   const headers=Array.from($(kind+'-table-wrap').querySelectorAll('th[data-sort]'),th=>[th,th.dataset.sort]);
-  bindSortHeaders(headers,listSort[kind],kind==='session'?'sessions':'experiments',()=>{
+  const change=()=>{
     listPages[kind].page=1;
     if(kind==='session'){selectedSession='';renderSessions();}
     else renderExperiments();
-  });
+    requestAnimationFrame(fitVisiblePage);
+  };
+  lists[kind]=createList(kind,change,saveTag);
+  bindSortHeaders(headers,listSort[kind],kind+'s',change);
 }
 if(maintenance){
   $('maintenance-size').textContent='Reading database sizes…';
@@ -1341,10 +1381,6 @@ $('empty-source').onclick = () => {
 };
 try { $('dashboard-description').open=localStorage.getItem('visualis-description-open')==='true'; } catch {}
 $('dashboard-description').addEventListener('toggle',()=>{try{localStorage.setItem('visualis-description-open',String($('dashboard-description').open));}catch{}});
-$('experiment-search').oninput=()=>{listPages.experiment.page=1;renderExperiments();requestAnimationFrame(fitVisiblePage);};
-$('session-search').oninput=$('session-status').onchange=()=>{
-  listPages.session.page=1;selectedSession='';renderSessions();requestAnimationFrame(fitVisiblePage);
-};
 window.addEventListener('resize',()=>requestAnimationFrame(fitVisiblePage));
 $('session-export').onclick=async()=>{
   const id=selectedSession,button=$('session-export');

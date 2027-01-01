@@ -88,12 +88,13 @@ async function serve(request, url, clientId) {
   if (match) return sources(request,clientId,data.sources,match[1]);
   const sizes = data.sizes;
   const total = Object.values(sizes).reduce((sum,n)=>sum+n,0);
-  if (maintenance.size && (['DELETE','PATCH','POST'].includes(request.method))) {
+  if (maintenance.size && ['DELETE','PATCH','POST','PUT'].includes(request.method)) {
     const clients = await self.clients.matchAll();
     for(const key of maintenance.keys())if(!clients.some(client=>client.id===key))maintenance.delete(key);
   }
-  const state = maintenance.get(clientId) ?? {deleted:new Set(),archived:new Set(),bytes:total};
-  const items = data.experiments.filter(e=>!state.deleted.has(e.id)).map(e=>({...e,archived:state.archived.has(e.id)}));
+  const state = maintenance.get(clientId) ?? {deleted:new Set(),archived:new Set(),bytes:total,tags:new Map(Object.entries(data.tags||{}))};
+  const items = data.experiments.filter(e=>!state.deleted.has(e.id)).map(e=>({...e,archived:state.archived.has(e.id),
+    tags:state.tags.get('experiments/'+e.id)??[],session_tags:state.tags.get('sessions/'+e.session.id)??[]}));
   const archives = data.archives.filter(a=>!state.deleted.has(a.experiment_id));
   const activeSizes = Object.fromEntries(items.map(e=>[e.id,sizes[e.id]]));
   if (path === 'maintenance' && request.method === 'GET') {
@@ -104,6 +105,17 @@ async function serve(request, url, clientId) {
     state.bytes=Object.values(activeSizes).reduce((sum,n)=>sum+n,0);
     maintenance.set(clientId,state);
     return Response.json({before_bytes,after_bytes:state.bytes,checkpoint_complete:true});
+  }
+  const tagging=/^(experiments|sessions)\/([^/]+)\/tags\/([^/]+)$/.exec(path);
+  if(tagging&&clientId&&['PUT','DELETE'].includes(request.method)){
+    const [,kind,id,raw]=tagging,tag=decodeURIComponent(raw).trim().toLowerCase();
+    if(!/^[a-z0-9_-]{1,32}$/.test(tag))return errorResponse(400,'Invalid tag');
+    if(!items.some(e=>(kind==='sessions'?e.session.id:e.id)===id))return errorResponse(404,'Unknown demo resource');
+    const key=kind+'/'+id,tags=new Set(state.tags.get(key));
+    if(request.method==='PUT')tags.add(tag);else tags.delete(tag);
+    state.tags.set(key,[...tags].sort());
+    maintenance.set(clientId,state);
+    return Response.json({tags:state.tags.get(key)});
   }
   const deletion=/^(experiments|sessions)\/([^/]+)$/.exec(path);
   if (deletion && ['DELETE','PATCH'].includes(request.method) && clientId) {

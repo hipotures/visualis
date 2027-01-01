@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const source=readFileSync('web/live/app.js','utf8');
 const code=source.slice(source.indexOf('function chooseExperiment('),source.indexOf('function showObservation('));
-const ctx={staleAfterMs:90000,Date};
+const ctx={staleAfterMs:90000,Date,statuses:{running:'Running',completed:'Completed',failed:'Failed',interrupted:'Interrupted'}};
 runInNewContext(code,ctx);
 const choose=ctx.chooseExperiment;
 const a={id:'old',status:'completed',started:1000,latest:3000};
@@ -75,7 +75,7 @@ assert.equal(ctx.rankComparison(null,null).compact,'—');
 assert.equal(ctx.rankComparison(trial.trial_summary[0],null).compact,'—');
 console.log('PASS: follow new, session grouping, compact ZT deltas, rank overview and structured header');
 
-assert.match(source,/row\.append\(title,session,tensor,result,target,delta,status/);
+assert.match(source,/row\.append\(title,session,status,lists\.experiment\.tagCell\(e\),tensor,result,target,delta/);
 assert.equal(ctx.referenceDelta(trial.trial_summary[0],trial.rank_reference[0]).text,'−1 ZT');
 assert.equal(ctx.referenceDelta({...trial.trial_summary[0],best_rank:41},trial.rank_reference[0]).text,'0 ZT');
 assert.equal(ctx.referenceDelta({...trial.trial_summary[0],best_rank:42},trial.rank_reference[0]).text,'+1 ZT');
@@ -116,6 +116,35 @@ assert.match(source,/localStorage.setItem\('visualis-maintenance',String\(mainte
 assert.match(liveHtml,/id="session-pagination"/);
 assert.match(liveHtml,/data-sort="started" title="Date of the first observation in the session">Date/);
 assert.match(liveHtml,/id="session-search"/);
+for(const kind of ['session','experiment']){
+  for(const field of ['search','status','tag','reset','count']){
+    assert.ok(liveHtml.includes('id="'+kind+'-'+field+'"'));
+  }
+}
+const lists=readFileSync('web/live/lists.js','utf8');
+const {filterRecords,recordTags}=await import('data:text/javascript;base64,'+Buffer.from(lists).toString('base64'));
+runInNewContext(source.slice(source.indexOf('function sessionStatus('),source.indexOf('function sessionBytes(')),ctx);
+const tagged={...trial,title:'Search A',description:'Original text',tags:['baseline'],session_tags:['study']};
+const head={...tagged,id:'continued',title:'Resume B',status:'completed',tags:['gpu'],description:'Latest text'};
+const resumed={...head,parts:[tagged,head]};
+const records=[resumed,{...b,title:'Stale runner',tags:['gpu2']},{...a,title:'Stored',archived:true},{id:'empty',title:'Empty'}];
+const matching=(query,status='',tag='')=>filterRecords(records,{query,status,tag},ctx.experimentStatus,ctx.experimentFields).map(r=>r.id);
+assert.deepEqual(recordTags(resumed),['baseline','gpu','study']);
+assert.deepEqual(matching(''),['continued','active','old','empty']);
+assert.deepEqual(matching('  TAG:GPU  Original   Ridge ','Completed','study'),['continued']);
+assert.deepEqual(matching('tag:baseline tag:gpu latest'),['continued']);
+assert.deepEqual(matching('gpu'),['continued','active']);
+assert.deepEqual(matching('tag:gpu','Running'),[]);
+assert.deepEqual(matching('tag:gpu2','Running'),['active']);
+assert.deepEqual(matching('tag: GPU2'),['active']);
+assert.deepEqual(matching('','Archived'),['old']);
+assert.deepEqual(matching('','Waiting'),['empty']);
+assert.deepEqual(matching('missing'),[]);
+const grouped=ctx.groupSessions(records);
+assert.equal(filterRecords(grouped,{query:'original WT5',tag:'study',status:'Completed'},ctx.sessionStatus,ctx.sessionFields).length,1);
+assert.equal(filterRecords(grouped,{query:'tag:baseline'},ctx.sessionStatus,ctx.sessionFields).length,0);
+assert.equal(grouped[0].items.length,1);
+console.log('PASS: list search, session membership, earlier runs, exact tags and status filters');
 assert.doesNotMatch(liveHtml,/id="session-select"/);
 assert.match(source,/window.addEventListener\('resize',\(\)=>requestAnimationFrame\(fitVisiblePage\)\)/);
 
@@ -191,5 +220,5 @@ assert.equal(ctx.runProgress(cadenceOnly,110000).ratio,null);
 
 assert.match(liveHtml,/grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
 assert.match(liveHtml,/id="session-export"/);
-assert.match(liveHtml,/<th data-sort="result" class="tm-col-num"[^>]*>Result<\/th><th data-sort="target" class="tm-col-num">Target<\/th>/);
+assert.match(liveHtml,/<th data-sort="result" class="tm-col-num"[^>]*>Result<\/th>\s*<th data-sort="target" class="tm-col-num">Target<\/th>/);
 assert.match(source,/request\('session-exports\/'\+encodeURIComponent\(id\)\)/);

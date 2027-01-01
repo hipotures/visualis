@@ -106,7 +106,24 @@ SELECT 'ats-session-test',id,version,observed_ms,json_set(payload,'$.experiment_
 INSERT INTO measurements(experiment_id,id,version,observed_ms,payload,source_id)
 SELECT 'ats-session-test','summary-end',version,2000,json_set(payload,'$.experiment_id','ats-session-test','$.measurement_id','summary-end','$.observed_at','1970-01-01T00:00:02Z','$.status','completed','$.datasets.distribution[0].count',17),source_id FROM measurements WHERE experiment_id='demo-tensor' AND id='m00001';
 SQL
+# Tags are workspace metadata. Repeated edits are safe and never change exports.
+api sessions/s1/tags/Pinned -X PUT | jq -e '.tags==["pinned"]'
+api sessions/s1/tags/pinned -X PUT | jq -e '.tags==["pinned"]'
+api experiments/ats-session-test/tags/test -X PUT | jq -e '.tags==["test"]'
+api experiments/ats-session-test/tags/alpha -X PUT | jq -e '.tags==["alpha","test"]'
+api experiments/ats-session-test/tags/test -X DELETE | jq -e '.tags==["alpha"]'
+api experiments/ats-session-test/tags/test -X DELETE | jq -e '.tags==["alpha"]'
+for path in sessions/s1/tags/bad%20name experiments/ats-session-test/tags/123456789012345678901234567890123; do
+  [[ $(api "$path" -X PUT -o /dev/null -w '%{http_code}' 2>/dev/null || true) == 400 ]]
+done
+[[ $(api sessions/unknown/tags/test -X PUT -o /dev/null -w '%{http_code}' 2>/dev/null || true) == 404 ]]
+api experiments | jq -e '(.experiments | INDEX(.id)) |
+  .["ats-session-test"].tags==["alpha"] and .["ats-session-test"].session_tags==["pinned"] and
+  .["ats-session-other"].tags==[] and .["ats-session-other"].session_tags==["pinned"] and
+  .["demo-tensor"].tags==[] and .["demo-tensor"].session_tags==[]'
+api exports/ats-session-test | jq -e '[..|objects|select(has("tags") or has("session_tags"))]|length==0'
 api session-exports/s1 -o "$work/session.json"
+jq -e '[..|objects|select(has("tags") or has("session_tags"))]|length==0' "$work/session.json"
 jq -e '.kind=="visualis-session-summary" and .session.id=="s1" and (.experiments|length)==2 and
   (.experiments[]|select(.id=="ats-session-test")|.measurement_count==2 and .status=="completed" and
     (.append.progress|length)==2 and .snapshots.distribution.rows[0].count==17) and
@@ -173,6 +190,7 @@ bytes=$(sqlite3 -bail "$db" "SELECT (SELECT sum(length(CAST(payload AS BLOB))) F
 api maintenance | jq -e --argjson bytes "$bytes" '.database_bytes>0 and .experiment_bytes["demo-tensor"]==$bytes'
 api experiments/demo-tensor -X DELETE | jq -e '.deleted==["demo-tensor"]'
 api sessions/s1 -X DELETE | jq -e '(.deleted|sort)==["ats-session-other","ats-session-test"]'
+[[ $(sqlite3 -bail "$db" 'SELECT count(*) FROM record_tags') == 0 ]]
 for table in definitions measurements history snapshots archived_experiments; do
   [[ $(sqlite3 -bail "$db" "SELECT count(*) FROM $table WHERE experiment_id IN ('demo-tensor','ats-session-test','ats-session-other')") == 0 ]]
 done
@@ -211,5 +229,15 @@ SQL
 api session-exports/many | jq -e '(.experiments|length)==1000 and .experiments[0].definition_version==2'
 sqlite3 -bail "$db" "INSERT INTO definitions SELECT 'extra',1,json_set(payload,'$.experiment_id','extra'),source_id FROM definitions WHERE experiment_id='member-1' AND version=1"
 [[ $(api session-exports/many -o /dev/null -w '%{http_code}' 2>/dev/null || true) == 413 ]]
+# A session can share an ID with a member and outlive its deletion.
+sqlite3 -bail "$db" "UPDATE definitions SET payload=json_set(payload,'$.session.id','same') WHERE experiment_id IN ('extra','member-1');
+  INSERT INTO definitions SELECT 'same',1,json_set(payload,'$.experiment_id','same'),source_id FROM definitions WHERE experiment_id='extra';"
+api sessions/same/tags/group -X PUT | jq -e '.tags==["group"]'
+api experiments/same/tags/single -X PUT | jq -e '.tags==["single"]'
+api experiments/same -X DELETE | jq -e '.deleted==["same"]'
+api experiments/extra -X DELETE | jq -e '.deleted==["extra"]'
+[[ $(sqlite3 -bail "$db" 'SELECT tag FROM record_tags') == group ]]
+api experiments/member-1 -X DELETE | jq -e '.deleted==["member-1"]'
+[[ $(sqlite3 -bail "$db" 'SELECT count(*) FROM record_tags') == 0 ]]
 [[ $(sqlite3 -bail "$db" "PRAGMA integrity_check") == ok ]]
 echo 'PASS migration, late snapshots, bounded windows, streaming export, session summaries, start ordering and private source edits'

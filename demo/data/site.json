@@ -1,4 +1,14 @@
 {
+  "tags": {
+    "sessions/ramp":["ramp","sw4"],
+    "sessions/pool":["pool","sw4"],
+    "sessions/binary":["binary"],
+    "experiments/sw4-nopool":["baseline"],
+    "experiments/fmm-555-s1":["gpu"],
+    "experiments/fmm-555-s2":["gpu"],
+    "experiments/fmm-445-s31":["gpu"],
+    "experiments/fmm-445-s32":["gpu"]
+  },
   "sources": [
     {"id":"ramp","name":"Ramp trials","url":"http://192.168.50.11:8790","enabled":true,"last_success":"2026-12-01T18:01:00Z"},
     {"id":"pool","name":"Elite pool trials","url":"http://192.168.50.12:8790","enabled":true,"last_success":"2026-12-01T14:02:00Z"},

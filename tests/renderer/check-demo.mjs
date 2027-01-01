@@ -4,6 +4,7 @@ import {runInNewContext} from 'node:vm';
 
 const read = file => readFileSync('_site/'+file,'utf8');
 assert.equal(read('live/app.js'), readFileSync('web/live/app.js','utf8'));
+assert.equal(read('live/lists.js'), readFileSync('web/live/lists.js','utf8'));
 assert.match(read('index.html'), /src=".\/register.js"/);
 assert.doesNotMatch(read('index.html'), /src=".\/live\/app.js"/);
 assert.match(read('web/gallery/index.html'), /url=\.\.\/\.\.\//);
@@ -89,6 +90,17 @@ console.log('PASS: shared frontend, API scope, source edits and isolation, sourc
 
 const initialSize = (await get('maintenance')).database_bytes;
 const session = experiments[0].session.id;
+const tagsPath='api/v1/sessions/'+session+'/tags/';
+const editTag=async(path,method='PUT')=>(await request(path,method)).json();
+assert.deepEqual((await editTag(tagsPath+'TEST')).tags,['ramp','sw4','test']);
+assert.deepEqual((await editTag(tagsPath+'test')).tags,['ramp','sw4','test']);
+assert.deepEqual((await editTag('api/v1/experiments/sw4-nopool/tags/quick')).tags,['baseline','quick']);
+assert.equal((await request(tagsPath+'two%20words','PUT')).status,400);
+assert.equal((await request('api/v1/experiments/missing/tags/test','PUT')).status,404);
+assert.equal((await get('experiments')).experiments.filter(e=>e.session_tags.includes('test')).length,4);
+assert.deepEqual((await (await request('api/v1/experiments','GET',undefined,'other')).json()).experiments,experiments);
+assert.deepEqual((await get('exports/sw4-nopool')),JSON.parse(read('demo.json')).archives.find(a=>a.experiment_id==='sw4-nopool'));
+assert.deepEqual((await editTag(tagsPath+'test','DELETE')).tags,['ramp','sw4']);
 const archived = await request('api/v1/sessions/'+session,'PATCH',{archived:true});
 assert.equal(archived.status,200);
 assert((await get('experiments')).experiments.filter(e=>e.session.id===session).every(e=>e.archived));
@@ -100,6 +112,7 @@ const {deleted} = await removed.json();
 assert.equal(deleted.length,experiments.filter(e=>e.session.id===session).length);
 assert.equal((await get('experiments')).experiments.length,15-deleted.length);
 assert.equal((await request('api/v1/archives/'+deleted[0])).status,404);
+assert.equal((await request(tagsPath+'test','PUT')).status,404);
 const vacuum = await (await request('api/v1/maintenance/vacuum','POST',{})).json();
 assert.equal(vacuum.before_bytes,initialSize);
 assert(vacuum.after_bytes<initialSize);

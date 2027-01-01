@@ -42,6 +42,33 @@ reloads automatically and restores the experiment and window. Reload waits
 while the source editor is open. Pages loaded before this mechanism was
 introduced need one initial navigation to receive it.
 
+### Searching and tagging records
+
+The Sessions and Experiments lists combine search, status and tag filters
+before sorting and pagination. All words must match, in any order and
+regardless of case. Search includes original names, IDs, descriptions,
+session groups, work IDs, tensors and policies across linked runs. Searching
+sessions also checks their member experiments. The detail panel and session
+export always cover the entire selected session.
+
+Use **+ Tag** or **+** in a row to manage its tags. Click a tag to filter
+the list, or type `tag:gpu` to match that exact label. Combine terms such as
+`tag:gpu tag:review sw4`. Session tags also appear on their experiments.
+Edit inherited labels on the Sessions page. A continuation shows the tags
+of all its runs. New labels apply to the latest run. Clear filters resets
+one list. Expand a panel to work with the same filters in a larger view.
+
+The server stores labels in SQLite separately from producer data. They are
+shared by operators and excluded from raw archives and session exports.
+The experiments response supplies `tags` for the individual run and
+`session_tags` for its session. PUT or DELETE a single tag at
+`/api/v1/experiments/{id}/tags/{tag}` or `/api/v1/sessions/{id}/tags/{tag}`.
+Both operations are idempotent and return the updated direct tags. Labels
+use 1–32 ASCII letters, digits, underscores or hyphens and are stored in
+lowercase. Deleting the final member also removes its session's labels.
+
+### Sessions and comparisons
+
 Sessions are optional producer-supplied, immutable metadata. The Sessions
 page groups received experiments. A [continuation](../../protocol/README.md#continuing-a-dashboard)
 uses the same session and keeps a separate raw archive. Both lists show one
